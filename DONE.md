@@ -1,0 +1,19 @@
+# Gift Chain completion
+
+## Implemented
+
+- Landing page, live demo and chain pages, and a create-chain form with keyboard navigation and reduced-motion support.
+- A server-owned claim, delivery, rejection, confirmation, wish unlock, and closing flow. Includes hold expiry, deadlines, host skip, private rejoin links, declared-price and format validation, and rate limits.
+- An animated SVG ring, live WebSocket presence and confirmation notifications, and a closing celebration. Netlify Blobs persists chains with conditional writes.
+
+## Verified
+
+- `npm test` — ten Vitest unit and HTTP/WebSocket integration tests passed.
+- `npm run build` — TypeScript and Vite production build passed.
+- `npm audit --omit=dev --audit-level=moderate` — zero production dependency advisories at verification time.
+- `npm run dev:server` and `npm run dev -- --host 127.0.0.1` — exercised the app in headless Chromium at desktop and mobile sizes. Verified demo join, automatic receipt, chain creation, public clipboard copy, a second visitor’s presence, manual rejection and confirmation, a private rejoin in a fresh context, and host closure through the final recipient’s confirmation.
+- `CI=1 npm exec --yes --package=node@24 -- npx netlify dev --offline` — initial run failed because the sandbox’s cached Deno was x86-64 on ARM64. The Node fallback verified app behavior independently.
+
+## Untested
+
+- Hosted Netlify deployment, production Blobs, and platform-enforced idle and connection limits. Nothing was pushed or deployed.
