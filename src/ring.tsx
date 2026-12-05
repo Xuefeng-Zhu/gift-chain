@@ -1,102 +1,93 @@
 import { useId } from 'react'
-import type { CSSProperties } from 'react'
-import { Gift } from 'lucide-react'
 import type { PublicLink } from './protocol.ts'
 
 export const sampleLinks: PublicLink[] = ['June', 'Maya', 'Leo', 'Priya', 'Sam'].map((name, index) => ({
   id: `demo-${index}`, name, state: index === 4 ? 'current' : 'confirmed',
 }))
 
-const stars = [
-  [62, 64, 9], [442, 63, 10], [111, 120, 4], [398, 117, 4], [72, 237, 5],
-  [432, 249, 8], [120, 295, 6], [374, 302, 6], [42, 155, 3], [465, 174, 4],
-  [173, 56, 4], [328, 50, 3], [155, 248, 3], [349, 235, 4],
-] as const
-
-type ConfettiStyle = CSSProperties & Record<'--dx' | '--dy' | '--angle' | '--delay', string>
-
-const confetti = Array.from({ length: 22 }, (_, index): ConfettiStyle => {
-  const angle = index / 22 * Math.PI * 2
-  const distance = 105 + (index % 5) * 12
-  return {
-    '--dx': `${Math.cos(angle) * distance * 1.22}px`, '--dy': `${Math.sin(angle) * distance * .84}px`,
-    '--angle': `${index * 37}deg`, '--delay': `${390 + index % 5 * 38}ms`,
-  }
-})
-
-function point(index: number, total: number) {
-  const angle = index / total * Math.PI * 2 - Math.PI / 2
-  return { x: 250 + Math.cos(angle) * 122, y: 164 + Math.sin(angle) * 122 }
+function polar(angle: number, radius: number) {
+  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius }
 }
 
-function arc(start: ReturnType<typeof point>, end: ReturnType<typeof point>) {
-  return `M ${start.x} ${start.y} A 122 122 0 0 1 ${end.x} ${end.y}`
-}
+const scallops = 44
+const step = 2 * Math.PI / scallops
+const edge = Array.from({ length: scallops }, (_, index) => {
+  const tip = polar((index + .5) * step, 53)
+  const end = polar((index + 1) * step, 49)
+  return `Q${tip.x} ${tip.y} ${end.x} ${end.y}`
+}).join(' ')
+const scallopedEdge = `M49 0 ${edge}Z`
 
-function shortName(name: string, limit: number) {
-  const letters = [...name.trim()]
-  return letters.length > limit ? `${letters.slice(0, limit - 1).join('')}…` : name
-}
+const motifs = [
+  <g fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+    {Array.from({ length: 6 }, (_, index) => <path key={index} transform={`rotate(${index * 60})`} d="M0 0V-35M-8-26l8 8 8-8M-11-16l11 9 11-9" />)}
+  </g>,
+  <path d="M-33 16l3-19 8-5 22 3 9-11-3-7-8-5-4-10 3 1 4 8 6 3 2-7 3-5 2 1-3 7 1 7 6-3 5-8 3 1-4 9-7 5 7 3 9 6-2 4-13-2-4 13-4 24h-4l1-19-9 4-5 15h-4l3-17-13-3-5 5-4 15h-4l3-20-4 4-4 11h-4z" />,
+  <path fillRule="evenodd" d="M0-39 10-13 38-12 16 6 24 34 0 18-24 34-16 6-38-12-10-13z M0-23 6-7 23-6 10 4 14 21 0 11-14 21-10 4-23-6-6-7z" />,
+  <path d="M0-39 18-15H10L26 3H15L34 23H5V37H-5V23H-34L-15 3H-26L-10-15H-18Z" />,
+  <path fillRule="evenodd" d="M0 34C-13 24-37 8-37-10-37-31-12-37 0-20 12-37 37-31 37-10 37 8 13 24 0 34ZM0 25C12 16 29 4 29-10 29-26 10-28 0-10-10-28-29-26-29-10-29 4-12 16 0 25Z" />,
+  <path fillRule="evenodd" d="M-37-12Q-12 4 2-5L11-18Q20-28 30-15L38-10 29-6Q25 18 8 22L11 33H6L3 23H-4L-1 33H-6L-10 21Q-31 14-37-12ZM-25 0Q-9 21 5 11 14 2 5-1-9 6-25 0ZM25-15a2.4 2.4 0 1 0-4.8 0 2.4 2.4 0 1 0 4.8 0Z" />,
+  <path fillRule="evenodd" d="M0-36a7 7 0 0 1 5 12C25-19 12 1 33 22Q20 29 7 29a7 7 0 0 1-14 0q-13 0-26-7C-12 1-25-19-5-24a7 7 0 0 1 5-12ZM0-32a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM-22 20q22 7 44 0l-4-5q-18 5-36 0Z" />,
+  <path fillRule="evenodd" d="M0-36C5-26 15-15 2-9 7-16 1-21 0-24-1-21-7-16-2-9-15-15-5-26 0-36ZM-11-6Q0-1 11-6V28H25L19 34H-19L-25 28H-11Z" />,
+]
 
-export function Ring({ links, complete = false, open = true, available = true, celebrate = false }: {
-  links: PublicLink[]; complete?: boolean; open?: boolean; available?: boolean; celebrate?: boolean;
+type SpotState = 'available' | 'locked' | 'unlocked'
+
+export function Ring({ links, complete = false, open = true, spot = 'available', claimant, celebrate = false }: {
+  links: PublicLink[]; complete?: boolean; open?: boolean; spot?: SpotState; claimant?: string; celebrate?: boolean;
 }) {
   const id = useId()
-  const active = links.filter((link) => link.state !== 'skipped')
-  const visible = active.length <= 8 ? active : [...active.slice(0, 1), ...active.slice(-7)]
-  const nodes = open ? [...visible, { id: 'open', name: 'Next spot', state: 'empty' as const }] : visible
-  const total = Math.max(nodes.length, 2)
-  const closingArc = nodes.length > 1 ? arc(point(nodes.length - 1, total), point(0, total)) : undefined
+  const seats = links.flatMap((link, index) => link.state === 'skipped' ? [] : [{ ...link, index }])
+  const visible = seats.length <= 8 ? seats : [seats[0], ...seats.slice(-7)]
+  const nodes = open ? [...visible, {
+    id: 'open', name: claimant ?? (spot === 'available' ? 'Next spot' : 'Wish slot'), state: spot, index: links.length,
+  }] : visible
+  const total = nodes.length
+  const radius = total < 2 ? 0 : total === 2 ? 104 : 163
+  const scale = total > 7 ? 1.15 : total === 7 ? 1.34 : 1.47
+  const positions = nodes.map((_, index) => polar((index - .5) * 2 * Math.PI / total - Math.PI / 2, radius))
+  const stateLabels = {
+    confirmed: 'gift confirmed', current: 'current wish', skipped: 'skipped',
+    available: 'waiting', locked: 'wish locked', unlocked: 'wish unlocked',
+  }
+  const closingPath = total > 2 ? `M${positions.at(-1)!.x} ${positions.at(-1)!.y} A${radius} ${radius} 0 0 1 ${positions[0].x} ${positions[0].y}` : undefined
 
-  return (
-    <svg className={`ring ${complete ? 'ring-complete' : ''}`} viewBox="0 0 500 326" role="img" aria-labelledby={id}>
-      <title id={id}>{complete ? 'Completed gift ring' : 'Gift ring'}, {active.length} gift {active.length === 1 ? 'link' : 'links'}{open && available ? ', next spot open' : ''}</title>
-      <defs>
-        <radialGradient id={`${id}-halo`}>
-          <stop stopColor="#356653" stopOpacity=".68" />
-          <stop offset="1" stopColor="#153b32" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <ellipse cx="250" cy="164" rx="204" ry="160" fill={`url(#${id}-halo)`} />
-      {stars.map(([x, y, size]) => (
-        <path className="ring-star" key={x} d={`M${x} ${y - size}q0 ${size} ${size} ${size}q-${size} 0 -${size} ${size}q0 -${size} -${size} -${size}q${size} 0 ${size} -${size}Z`} />
-      ))}
-      <circle cx="250" cy="164" r="122" className="ring-track" />
-      <circle cx="250" cy="164" r="100" className="ring-inner" />
-      {nodes.map((node, index) => {
-        if (nodes.length < 2 || (!complete && index === nodes.length - 1)) return null
-        return <path className={`ring-segment ${node.state === 'confirmed' ? 'segment-lit' : 'segment-pending'}`}
-          d={arc(point(index, total), point((index + 1) % total, total))} pathLength={node.state === 'confirmed' ? 1 : undefined} key={node.id} />
-      })}
-      {complete && nodes.length === 1 && <circle cx="250" cy="164" r="122" className="ring-segment segment-lit" />}
-      {celebrate && (closingArc ? <path className="closing-trace" d={closingArc} pathLength={1} /> :
-        <circle className="closing-trace" cx="250" cy="164" r="122" pathLength={1} />)}
-      <g className="ring-center" textAnchor="middle">
-        <circle cx="250" cy="131" r="16" className="ring-center-medallion" />
-        <Gift x={241} y={122} size={18} strokeWidth={1.6} />
-        <text x="250" y="169" className="ring-title">{complete ? 'Full circle!' : 'The gift ring'}</text>
-        <text x="250" y="190" className="ring-count">{active.length} {active.length === 1 ? 'LINK' : 'LINKS'}</text>
-      </g>
-      {nodes.map((link, index) => {
-        const { x, y } = point(index, total)
-        const side = x > 270 ? 1 : x < 230 ? -1 : 0
-        const name = link.state === 'empty' ? (available ? 'Next spot' : 'On hold') : shortName(link.name, side ? 8 : 16)
-        const labelX = x + side * 31
-        const labelY = y + (side ? 4 : y < 80 ? -30 : 35)
-        return (
-          <g className={`ring-node node-${link.state}`} key={link.id}>
-            <title>{link.state === 'empty' ? name : link.name}{link.state === 'confirmed' ? ' · confirmed' : link.state === 'current' ? ' · current wish' : ''}</title>
-            {link.state === 'current' && <circle cx={x} cy={y} r="23" className="ring-pulse" />}
-            <circle cx={x} cy={y} r="18" className="node-disc" />
-            {link.state === 'empty' ? <path d={`M${x - 5} ${y}h10m-5 -5v10`} className="node-plus" /> :
-              <Gift x={x - 8} y={y - 8} size={16} strokeWidth={1.9} className="node-gift" />}
-            <text x={labelX} y={labelY} textAnchor={side > 0 ? 'start' : side < 0 ? 'end' : 'middle'} className="node-label">{name}</text>
+  return <svg className="ring" viewBox={total < 3 ? '-245 -104 490 208' : '-245 -245 490 490'}
+    role="img" aria-labelledby={`${id}-title`} aria-describedby={`${id}-seats`}>
+    <title id={`${id}-title`}>{complete ? 'Completed gift ring' : 'Gift ring'}, {seats.length} {seats.length === 1 ? 'participant' : 'participants'}</title>
+    <desc id={`${id}-seats`}>{nodes.map((node) => `${node.name}: ${stateLabels[node.state]}`).join('; ')}.</desc>
+    {total === 2 && (complete ? <ellipse className="wreath-link" rx={radius} ry="43" /> :
+      <path className="wreath-link" d={`M-${radius} 0H${radius}`} />)}
+    {total > 2 && (complete ? <circle r={radius} className="wreath-link" /> :
+      <path className="wreath-link" d={`M${positions[0].x} ${positions[0].y} ${positions.slice(1).map(({ x, y }) =>
+        `A${radius} ${radius} 0 0 1 ${x} ${y}`).join(' ')}`} />)}
+    {celebrate && closingPath && <path className="closing-trace" d={closingPath} pathLength={1} />}
+    {nodes.map((node, index) => {
+      const { x, y } = positions[index]
+      const lifted = node.state === 'current' || node.state === 'unlocked'
+      const solid = lifted || node.state === 'confirmed' || node.state === 'locked'
+      const letters = [...node.name]
+      const label = letters.length > 13 ? `${letters.slice(0, 12).join('')}…` : node.name
+      const tabWidth = Math.max(34, [...label].length * 6 + 12)
+      return <g key={node.id} transform={`translate(${x} ${y}) scale(${scale})`}>
+        <title>{node.name} · {stateLabels[node.state]}</title>
+        {lifted && <path className="medallion-shadow" d={scallopedEdge} />}
+        <g className={lifted ? 'medallion-lift' : undefined}>
+          {lifted && <circle className="medallion-outline" r="54" />}
+          <path className="medallion-edge" d={scallopedEdge} />
+          <circle className={solid ? 'medallion-solid' : 'medallion-waiting'} r="44" />
+          <g className={solid ? 'motif motif-paper' : 'motif'}>
+            {node.state !== 'locked' && motifs[node.index % motifs.length]}
           </g>
-        )
-      })}
-      {celebrate && <g className="confetti" aria-hidden="true" transform="translate(250 164)">
-        {confetti.map((style, index) => <rect key={index} x="-2" y="-4" width="4" height="8" rx="1" style={style} />)}
-      </g>}
-    </svg>
-  )
+          {(node.state === 'locked' || node.state === 'unlocked') &&
+            <g className={node.state === 'unlocked' ? 'wish-fold wish-unfolding' : 'wish-fold'}>
+              <path d="M-26-29H17L30-16V29H-26Z" />
+              <path d="M17-29V-16H30M2-28V29M-17-8H-5M-17 0H-5M-17 8H-5" fill="none" />
+            </g>}
+          <rect className="medallion-tab" x={-tabWidth / 2} y="41" width={tabWidth} height="15" rx="7.5" />
+          <text className="medallion-label" textAnchor="middle" y="51" textLength={[...label].length > 10 ? tabWidth - 12 : undefined} lengthAdjust="spacingAndGlyphs">{label}</text>
+        </g>
+      </g>
+    })}
+  </svg>
 }

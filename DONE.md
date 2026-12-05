@@ -20,3 +20,8 @@
 ## Remaining verification
 
 - Hosted Netlify routing, production Blobs, and platform-enforced idle and connection limits still need verification on a deployed site. This pass ran entirely locally, with no push or deployment.
+
+## Papercut UI
+
+- Restyled the landing, create, and chain pages with self-hosted Jost, paper white and Christmas red, and an SVG wreath with scalloped medallions and folded wishes. Wish unlocks respect reduced motion.
+- Verified with `npm test`, `npm run build`, and Playwright against Vite preview at 1440, 390, and 320 px. The demo screenshots are in `screenshots/`.

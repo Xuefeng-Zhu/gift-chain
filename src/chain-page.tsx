@@ -159,7 +159,7 @@ function HostControls({ chain, busy, error, run }: { chain: ChainView; busy: boo
       <p>{confirm === 'close' ? chain.you.current ? 'Closing ends any open hold. The ring will be marked complete.' :
         `Closing ends any open hold. You’ll send the final gift to ${chain.current.name}.` :
         `Skip ${chain.current.name}’s wish and return to the previous recipient? Any gift awaiting review for this wish will be cleared.`}</p>
-      <div className="button-row"><button className="button button-primary button-small" disabled={busy} onClick={async () => {
+      <div className="button-row"><button className="button button-outline button-small" disabled={busy} onClick={async () => {
         if (await run(confirm === 'close' ? { type: 'close' } : { type: 'skip', linkId: chain.current.id })) setConfirm(undefined)
       }}>{confirm === 'close' ? 'Close chain' : 'Skip recipient'}</button>
       <button className="button button-outline button-small" onClick={() => setConfirm(undefined)}>Cancel</button></div>
@@ -227,23 +227,23 @@ export function ChainPage({ id }: { id: string }) {
         {chain.deadline && <span><Clock3 size={16} /> {new Date(chain.deadline).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>}</div>
     </div>
     <div className="chain-grid">
-      <div className="chain-column">
-        <section className={`ring-panel chain-ring${isComplete ? ' chain-ring-complete' : ''}`} aria-label="Gift ring">
-          <div className="ring-panel-top"><span className="ring-badge"><i className={connected ? 'dot dot-live' : 'dot'} /> {connected ? 'Live ring' : 'Connecting to live updates'}</span>
-            {connected && <span className="ring-meta"><Eye size={15} /> {watching} watching</span>}</div>
-          <Ring links={chain.links} open={isOpen} available={chain.spot === 'available'} complete={isComplete} celebrate={confirmingClose} />
-          <div className="ring-panel-bottom"><span><i className="legend-dot legend-confirmed" /> Confirmed</span>
-            {!isComplete && <span><i className="legend-dot legend-current" /> Current wish</span>}
-            {isOpen && <span><i className="legend-dot legend-next" /> Next spot</span>}</div>
-        </section>
-        <section className="paper links-panel"><div className="section-title"><Link2 size={19} /><h2>Gift links</h2></div>
-          {chain.links.length === 1 && !isComplete && <p className="hint links-hint">The first wish starts the ring. New links appear as givers post their wishes.</p>}
-          <ol className="link-list">{chain.links.map((link) => <li key={link.id}>
-            <span className={`link-marker marker-${link.state}`}>{link.state === 'confirmed' ? <Check size={13} /> : link.state === 'skipped' ? <X size={13} /> : <Gift size={13} />}</span>
-            <span>{link.name}</span><small>{link.state === 'confirmed' ? 'Confirmed' : link.state === 'current' ? 'Current wish' : 'Skipped'}</small>
-          </li>)}</ol>
-        </section>
-      </div>
+      <section className="ring-panel chain-ring" aria-label="Gift ring">
+        <div className="ring-panel-top"><span className="ring-badge"><i className={connected ? 'dot dot-live' : 'dot'} /> {connected ? 'Live ring' : 'Connecting to live updates'}</span>
+          {connected && <span className="ring-meta"><Eye size={15} /> {watching} watching</span>}</div>
+        <Ring links={chain.links} open={isOpen} complete={isComplete} celebrate={confirmingClose}
+          spot={chain.spot === 'available' ? 'available' : chain.spot === 'unlocked' ? 'unlocked' : 'locked'}
+          claimant={chain.you?.slotId ? chain.you.name : undefined} />
+        <div className="ring-panel-bottom"><span><i className="legend-dot legend-confirmed" /> Confirmed</span>
+          {!isComplete && <span><i className="legend-dot legend-current" /> Current wish</span>}
+          {isOpen && <span><i className="legend-dot legend-next" /> {chain.spot === 'available' ? 'Next spot' : chain.spot === 'unlocked' ? 'Wish unlocked' : 'Wish locked'}</span>}</div>
+      </section>
+      <section className="paper links-panel"><div className="section-title"><Link2 size={19} /><h2>Gift links</h2></div>
+        {chain.links.length === 1 && !isComplete && <p className="hint links-hint">The first wish starts the ring. New links appear as givers post their wishes.</p>}
+        <ol className="link-list">{chain.links.map((link) => <li key={link.id}>
+          <span className={`link-marker marker-${link.state}`}>{link.state === 'confirmed' ? <Check size={13} /> : link.state === 'skipped' ? <X size={13} /> : <Gift size={13} />}</span>
+          <span>{link.name}</span><small>{link.state === 'confirmed' ? 'Confirmed' : link.state === 'current' ? 'Current wish' : 'Skipped'}</small>
+        </li>)}</ol>
+      </section>
       <div className="chain-column">
         {isComplete ? <section className="paper celebration-panel">
           <span className="page-icon"><Sparkles size={25} /></span>

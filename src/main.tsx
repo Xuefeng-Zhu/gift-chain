@@ -1,8 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowRight, Check, CircleHelp, Gift, Link2, Plus, Sparkles } from 'lucide-react'
-import '@fontsource-variable/dm-sans'
-import '@fontsource-variable/fraunces'
-import '@fontsource-variable/fraunces/wght-italic.css'
+import '@fontsource-variable/jost'
 import { ChainPage } from './chain-page.tsx'
 import { CreatePage } from './create-page.tsx'
 import { useChain } from './live.ts'
@@ -31,6 +29,7 @@ const steps = [
 
 function Landing() {
   const { chain, connected } = useChain('demo', true)
+  const spot = !chain || chain.spot === 'available' ? 'available' : chain.spot === 'unlocked' ? 'unlocked' : 'locked'
   return <main id="main" className="shell landing">
     <section className="hero" aria-labelledby="hero-title">
       <div className="hero-copy">
@@ -48,11 +47,11 @@ function Landing() {
           <span className="ring-badge"><i className={connected ? 'dot dot-live' : 'dot'} /> {connected ? 'Live demo' : 'Demo chain'}</span>
           <span className="ring-meta">DIGITAL <b aria-hidden="true">/</b> $0 LIMIT</span>
         </div>
-        <Ring links={chain?.links ?? sampleLinks} available={!chain || chain.spot === 'available'} />
+        <Ring links={chain?.links ?? sampleLinks} spot={spot} />
         <div className="ring-panel-bottom">
           <span><i className="legend-dot legend-confirmed" /> Confirmed</span>
           <span><i className="legend-dot legend-current" /> Current wish</span>
-          <span><i className="legend-dot legend-next" /> Next spot</span>
+          <span><i className="legend-dot legend-next" /> {spot === 'available' ? 'Next spot' : spot === 'unlocked' ? 'Wish unlocked' : 'Wish locked'}</span>
         </div>
       </div>
     </section>
