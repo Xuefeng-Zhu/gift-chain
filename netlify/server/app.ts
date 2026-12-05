@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { getContext } from '@netlify/server'
@@ -9,6 +10,7 @@ import { ChainService } from './service.ts'
 import type { ChainStore } from './storage.ts'
 
 const route = /^\/api\/chains\/(demo|gc-[a-f0-9]{24})(?:\/(actions|live))?\/?$/
+const spaRoute = /^\/(?:create|chain\/[^/]+)\/?$/
 const MAX_BODY = 8192
 const WINDOW = 60_000
 
@@ -68,7 +70,7 @@ function send(socket: WebSocket, payload: LiveMessage) {
   socket.send(JSON.stringify(payload))
 }
 
-export function createApp(store: ChainStore) {
+export function createApp(store: ChainStore, devShell?: URL) {
   const rooms = new Map<string, Set<Viewer>>()
   const connections = new Map<string, number>()
   const rates = new Map<string, { count: number; expires: number }>()
@@ -115,6 +117,20 @@ export function createApp(store: ChainStore) {
     try {
       const path = new URL(req.url ?? '/', 'http://localhost').pathname
       const method = req.method
+      if (devShell && (method === 'GET' || method === 'HEAD') && spaRoute.test(path)) {
+        const html = await readFile(devShell).catch((error: unknown) => {
+          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+            throw new RuleError('Run npm run build to generate the Gift Chain frontend, then reload.', 503)
+          }
+          throw error
+        })
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8', 'Content-Length': html.length, 'Cache-Control': 'no-cache',
+          'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
+        })
+        res.end(method === 'HEAD' ? undefined : html)
+        return
+      }
       const match = path.match(route)
       const ip = secretHash(address(req))
       limit(`http:${ip}`, 150)

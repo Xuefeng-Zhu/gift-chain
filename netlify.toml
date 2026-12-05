@@ -10,6 +10,7 @@
   publish = "dist"
   port = 8888
 
+# Hosted Netlify applies these before Netlify Server. Keep them scoped to the SPA.
 [[redirects]]
   from = "/chain/:id"
   to = "/index.html"

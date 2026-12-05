@@ -1,4 +1,5 @@
 import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
 import { WebSocket } from 'ws'
 import { afterEach, expect, it } from 'vitest'
 import { createApp } from '../netlify/server/app.ts'
@@ -11,8 +12,8 @@ const giver = '2'.repeat(64)
 const other = '3'.repeat(64)
 const cleanup: (() => void)[] = []
 
-async function start(store: ChainStore) {
-  const app = createApp(store)
+async function start(store: ChainStore, devShell?: URL) {
+  const app = createApp(store, devShell)
   cleanup.push(() => app.stop())
   await app.start()
   app.server.listen(0, '127.0.0.1')
@@ -44,6 +45,26 @@ const last = (messages: LiveMessage[]) => messages.findLast((message) => message
 
 afterEach(() => {
   for (const close of cleanup.splice(0).reverse()) close()
+})
+
+it('serves the local SPA shell only on frontend routes while keeping HTTP and WebSocket API routes live', async () => {
+  const shell = new URL('../index.html', import.meta.url)
+  const app = await start(memoryStore(), shell)
+  const html = await readFile(shell, 'utf8')
+  for (const path of ['/create', '/create/', '/chain/demo?source=share', `/chain/gc-${'a'.repeat(24)}`]) {
+    const response = await request(app.origin, path)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('text/html')
+    expect(await response.text()).toBe(html)
+  }
+  const head = await fetch(`${app.origin}/create`, { method: 'HEAD' })
+  expect(head.status).toBe(200)
+  expect(await head.text()).toBe('')
+  expect((await request(app.origin, '/chain/demo/extra')).status).toBe(404)
+  expect((await request(app.origin, '/create', undefined, {})).status).toBe(404)
+  expect(await (await request(app.origin, '/api/chains/demo')).json()).toMatchObject({ id: 'demo' })
+  const watcher = await watch(app.origin, '/api/chains/demo')
+  await expect.poll(() => last(watcher.messages)?.chain.id).toBe('demo')
 })
 
 it('serves HTTP and WebSocket clients, protects private gifts, and rehydrates after restart', async () => {

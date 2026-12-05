@@ -12,7 +12,9 @@ export const config = {
 let app: ReturnType<typeof createApp> | undefined
 
 onStart(async () => {
-  app = createApp(blobStore())
+  // Netlify Dev matches all non-static requests to Server before applying rewrites.
+  const devShell = process.env.NETLIFY_DEV === 'true' ? new URL('../../dist/index.html', import.meta.url) : undefined
+  app = createApp(blobStore(), devShell)
   await app.start()
   app.server.listen(Number(process.env.PORT))
 })
