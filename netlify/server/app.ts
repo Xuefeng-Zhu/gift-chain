@@ -15,10 +15,11 @@ const WINDOW = 60_000
 type Viewer = { secret?: string; socket: WebSocket }
 
 function address(req: IncomingMessage) {
+  const fallback = req.socket.remoteAddress ?? 'local'
   try {
-    return getContext().ip
+    return getContext().ip || fallback
   } catch {
-    return req.socket.remoteAddress ?? 'local'
+    return fallback
   }
 }
 
@@ -146,7 +147,7 @@ export function createApp(store: ChainStore) {
   })
 
   server.on('upgrade', (req, socket, head) => {
-    const match = new URL(req.url ?? '/', 'http://localhost').pathname.match(route)
+    const match = req.url?.split('?', 1)[0].match(route)
     const ip = secretHash(address(req))
     if (match?.[2] !== 'live' || wss.clients.size >= 140 || (connections.get(ip) ?? 0) >= 12) {
       socket.end(`HTTP/1.1 ${match?.[2] === 'live' ? '429 Too Many Requests' : '404 Not Found'}\r\nConnection: close\r\n\r\n`)

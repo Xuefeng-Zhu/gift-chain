@@ -12,7 +12,7 @@
 - `npm run build` — TypeScript and Vite production build passed.
 - `npm audit --omit=dev --audit-level=moderate` — zero production dependency advisories at verification time.
 - `npm run dev:server` and `npm run dev -- --host 127.0.0.1` — exercised the app in headless Chromium at desktop and mobile sizes. Verified demo join, automatic receipt, chain creation, public clipboard copy, a second visitor’s presence, manual rejection and confirmation, a private rejoin in a fresh context, and host closure through the final recipient’s confirmation.
-- `CI=1 npm exec --yes --package=node@24 -- npx netlify dev --offline` — initial run failed because the sandbox’s cached Deno was x86-64 on ARM64. The Node fallback verified app behavior independently.
+- `CI=1 npx netlify dev --offline` — passed with Node 24.23.0 and ARM64 Deno 2.9.6 added to `PATH`. Verified the demo’s JSON endpoint and a live WebSocket subscription through Netlify Dev. The first attempt used an incompatible cached x86-64 Deno binary.
 
 ## Untested
 
