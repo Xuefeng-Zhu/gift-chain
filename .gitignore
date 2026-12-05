@@ -3,3 +3,5 @@ dist/
 .netlify/
 .env
 .env.*
+codex-run1.log
+codex-run*.log
