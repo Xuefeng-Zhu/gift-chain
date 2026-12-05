@@ -1,0 +1,28 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[dev]
+  framework = "#static"
+  publish = "dist"
+  port = 8888
+
+[[redirects]]
+  from = "/chain/:id"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/create"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
