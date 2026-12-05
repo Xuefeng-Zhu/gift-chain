@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, Copy, Eye, Gift, Link2, LockKeyhole, Sparkles, X,
+  ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, Copy, Eye, Gift, Link2, LockKeyhole, RefreshCw, Sparkles, WifiOff, X,
 } from 'lucide-react'
 import { chainUrl, copyText, useChain } from './live.ts'
 import { PrivacyNote } from './privacy.tsx'
@@ -88,25 +88,25 @@ function Claim({ chain, busy, run }: { chain: ChainView; busy: boolean; run: Run
   }}>
     <label>Your display name<input name="name" maxLength={32} required placeholder="A nickname is perfect" autoComplete="off" /></label>
     <button className="button button-primary" disabled={busy}>Claim the next spot <ArrowRight size={17} /></button>
-    <p className="hint">You’ll have 30 minutes to send a gift and get it confirmed.{chain.id === 'demo' && ' This demo automatically confirms gifts after a few seconds, including gifts to any wish you post here.'}</p>
+    <p className="hint">Your spot is held for 30 minutes while you send a gift and the recipient confirms it.{chain.id === 'demo' && ' The demo confirms gifts automatically after a few seconds.'}</p>
   </form>
 }
 
 function StatusActions({ chain, busy, run }: { chain: ChainView; busy: boolean; run: Run }) {
   const you = chain.you
-  if (chain.status === 'complete') return <div className="status-line"><Sparkles size={18} /> The chain has come full circle.</div>
   if (you?.incoming) return <ReviewGift key={you.incoming.id} gift={you.incoming} busy={busy} run={run} />
   if (you?.stage === 'unlocked') return <form className="panel-form" onSubmit={(event) => {
     event.preventDefault()
     void run({ type: 'wish', slotId: you.slotId!, wish: String(new FormData(event.currentTarget).get('wish')) })
   }}>
     <div className="status-line"><Sparkles size={18} /> Gift confirmed. It’s your turn to wish!</div>
+    <p className="hint">Post your wish before the timer runs out so the next person can grant it.</p>
     <label>Your wish<textarea name="wish" rows={3} maxLength={280} required placeholder="What little gift would make your day?" /></label>
     <button className="button button-primary" disabled={busy}>Post my wish <ArrowRight size={17} /></button>
   </form>
   if (you?.stage === 'closing' || you?.stage === 'claimed') return <>
-    {you.rejection && <p className="error">The recipient returned your gift. “{you.rejection}” You can send a new one.</p>}
-    {you.stage === 'closing' && <p className="hint">As host, send the last gift to close the ring.</p>}
+    {you.rejection && <p className="error">{chain.current.name} returned your gift. “{you.rejection}” You can send another one below.</p>}
+    {you.stage === 'closing' && <p className="hint">Send the final gift to {chain.current.name}. The ring closes when they confirm it.</p>}
     <GiftForm chain={chain} run={run} busy={busy} />
     {you.stage === 'claimed' && <button className="text-button" disabled={busy} onClick={() => void run({ type: 'release', slotId: you.slotId! })}>Release my spot</button>}
   </>
@@ -114,13 +114,15 @@ function StatusActions({ chain, busy, run }: { chain: ChainView; busy: boolean; 
     <div className="status-line"><Clock3 size={18} /> Waiting for {chain.current.name} to confirm.</div>
     {you.stage === 'sent' && <button className="text-button" disabled={busy} onClick={() => void run({ type: 'release', slotId: you.slotId! })}>Withdraw gift and release my spot</button>}
   </div>
-  if (chain.status === 'closed') return <p className="hint">The host owes {chain.current.name} the final gift.</p>
+  if (chain.status === 'closed') return <p className="hint">The ring closes when {chain.current.name} confirms the host’s gift.</p>
   if (you?.current) return <p className="hint">This is your wish. A gift will appear here for you to review.</p>
   if (you?.linked) return <p className="hint">You’re in the ring, {you.name}.</p>
   if (chain.spot === 'available' && !you) return <Claim chain={chain} busy={busy} run={run} />
   if (you && !you.linked) return <p className="hint">The host skipped your wish.</p>
   if (chain.deadlinePassed && chain.spot === 'unavailable') return <p className="hint">The claim deadline has passed. The host can close the chain.</p>
-  return <p className="hint">The next spot is held. Check back when the hold ends or a new wish is posted.</p>
+  if (chain.spot === 'unlocked') return <p className="hint">The gift was confirmed. The next spot opens when the giver posts their wish or their hold expires.</p>
+  if (chain.spot === 'sent') return <p className="hint">A gift is waiting for {chain.current.name} to confirm it.</p>
+  return <p className="hint">Someone is preparing a gift. The next spot opens when they post a wish or their hold ends.</p>
 }
 
 function ShareBox({ chain, secret }: { chain: ChainView; secret?: string }) {
@@ -137,24 +139,25 @@ function ShareBox({ chain, secret }: { chain: ChainView; secret?: string }) {
   return <section className="paper share-panel">
     <div className="section-title"><Link2 size={19} /><h2>Share the chain</h2></div>
     <div className="copy-field"><input aria-label="Public share link" readOnly value={share} onFocus={(event) => event.target.select()} />
-      <button className="button button-outline button-small" onClick={() => void copy(share, 'Share link')}><Copy size={15} /> Copy</button></div>
+      <button className="button button-outline button-small" aria-label="Copy public share link" onClick={() => void copy(share, 'Share link')}><Copy size={15} /> Copy</button></div>
     {secret && <details className="rejoin"><summary><LockKeyhole size={15} /> Your private rejoin link <ChevronDown size={15} /></summary>
       <p>Save this to return as yourself from another browser. Anyone with this link can act as you.</p>
       <div className="copy-field"><input aria-label="Private rejoin link" readOnly value={chainUrl(chain.id, secret)} onFocus={(event) => event.target.select()} />
-        <button className="button button-outline button-small" onClick={() => void copy(chainUrl(chain.id, secret), 'Rejoin link')}><Copy size={15} /> Copy</button></div>
+        <button className="button button-outline button-small" aria-label="Copy private rejoin link" onClick={() => void copy(chainUrl(chain.id, secret), 'Rejoin link')}><Copy size={15} /> Copy</button></div>
     </details>}
     <p className="copy-notice" role="status">{notice}</p>
   </section>
 }
 
-function HostControls({ chain, busy, run }: { chain: ChainView; busy: boolean; run: Run }) {
+function HostControls({ chain, busy, error, run }: { chain: ChainView; busy: boolean; error?: string; run: Run }) {
   const [confirm, setConfirm] = useState<'close' | 'skip'>()
   if (!chain.you?.host || chain.status === 'complete') return null
   const canSkip = !chain.you.current && chain.spot !== 'unlocked'
   return <section className="paper host-panel">
     <h2>Host controls</h2>
     {confirm ? <>
-      <p>{confirm === 'close' ? 'Closing ends any open hold. You’ll owe a gift to the last person with a posted wish.' :
+      <p>{confirm === 'close' ? chain.you.current ? 'Closing ends any open hold. The ring will be marked complete.' :
+        `Closing ends any open hold. You’ll send the final gift to ${chain.current.name}.` :
         `Skip ${chain.current.name}’s wish and return to the previous recipient? Any gift awaiting review for this wish will be cleared.`}</p>
       <div className="button-row"><button className="button button-primary button-small" disabled={busy} onClick={async () => {
         if (await run(confirm === 'close' ? { type: 'close' } : { type: 'skip', linkId: chain.current.id })) setConfirm(undefined)
@@ -164,62 +167,77 @@ function HostControls({ chain, busy, run }: { chain: ChainView; busy: boolean; r
       {chain.status === 'open' && <button className="button button-outline button-small" disabled={busy} onClick={() => setConfirm('close')}>Close chain</button>}
       {canSkip && <button className="button button-outline button-small" disabled={busy} onClick={() => setConfirm('skip')}>Skip recipient</button>}
     </div>}
+    {error && <p className="error" role="alert">{error}</p>}
   </section>
 }
 
 export function ChainPage({ id }: { id: string }) {
-  const { chain, watching, connected, loadError, toast, key, act } = useChain(id)
+  const { chain, watching, connected, loadError, notice, key, act, retry } = useChain(id)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [dismissedToast, setDismissedToast] = useState('')
+  const [error, setError] = useState<{ action: Action['type']; message: string }>()
+  const [dismissedNotice, setDismissedNotice] = useState<number>()
   const demo = id === 'demo'
 
   useEffect(() => {
-    document.title = chain ? `${chain.title} · Gift Chain` : 'Gift Chain'
-  }, [chain?.title])
-  useEffect(() => { if (!toast) setDismissedToast('') }, [toast])
+    document.title = chain ? `${chain.title} · Gift Chain` : loadError === 'missing' ? 'Chain not found · Gift Chain' : 'Gift Chain'
+  }, [chain?.title, loadError])
 
   const run: Run = async (action) => {
     setBusy(true)
-    setError('')
+    setError(undefined)
     try {
       await act(action)
       return true
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'The action could not be completed.')
+      setError({ action: action.type, message: failure instanceof Error ? failure.message : 'That action failed. Please try again.' })
       return false
     } finally {
       setBusy(false)
     }
   }
 
-  if (!chain) return <main id="main" className="shell empty-page"><a className="back-link" href="/"><ArrowLeft size={16} /> Back to Gift Chain</a>
-    <h1>{loadError ? 'Chain unavailable' : 'Opening the ring…'}</h1><p role="status">{loadError || 'Loading the latest wishes and gifts.'}</p></main>
+  if (!chain) return <main id="main" className="shell empty-page">
+    <a className="back-link" href="/"><ArrowLeft size={16} /> Back to Gift Chain</a>
+    <section className="paper empty-card">
+      <span className="page-icon">{loadError === 'unavailable' ? <WifiOff size={25} /> : <Gift size={25} />}</span>
+      <div role="status">
+        <h1>{loadError === 'missing' ? 'Chain not found' : loadError === 'unavailable' ? 'Couldn’t open the chain' : 'Opening the chain…'}</h1>
+        {loadError === 'missing' && <p>Check the link or ask the host to share it again.</p>}
+        {loadError === 'unavailable' && <p>Check your connection. We’ll keep trying to load the chain.</p>}
+      </div>
+      {loadError === 'missing' && <a className="button button-primary" href="/chain/demo">Open the demo chain <ArrowRight size={17} /></a>}
+      {loadError === 'unavailable' && <button className="button button-primary" onClick={retry}><RefreshCw size={16} /> Try again</button>}
+    </section>
+  </main>
 
   const isComplete = chain.status === 'complete'
   const isOpen = chain.status === 'open' && (!chain.deadlinePassed || !!chain.holdUntil)
   const statusText = chain.status === 'complete' ? 'Ring complete' : chain.status === 'closed' ? 'Closing the ring' :
     chain.deadlinePassed ? 'Deadline passed' : 'Open chain'
+  const hostError = error?.action === 'close' || error?.action === 'skip'
+  const confirmingClose = notice?.type === 'completed'
+  const activeLinks = chain.links.filter((link) => link.state !== 'skipped').length
 
   return <main id="main" className="shell chain-page">
     <a className="back-link" href="/"><ArrowLeft size={16} /> Back to Gift Chain</a>
     <div className="chain-heading">
-      <div><div className="chain-heading-badges"><span className="eyebrow"><i className="dot dot-live" /> {statusText}</span>{demo && <span className="demo-label">Public demo</span>}</div>
+      <div><div className="chain-heading-badges"><span className="eyebrow"><i className={isComplete || isOpen ? 'dot dot-live' : 'dot'} /> {statusText}</span>{demo && <span className="demo-label">Public demo</span>}</div>
         <h1>{chain.title}</h1><p>Hosted by {chain.host}</p></div>
       <div className="chain-rules" aria-label="Chain rules"><span><Gift size={16} /> {formatLabels[chain.format]}</span><span>{money(chain.ceiling)} limit</span>
         {chain.deadline && <span><Clock3 size={16} /> {new Date(chain.deadline).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>}</div>
     </div>
     <div className="chain-grid">
       <div className="chain-column">
-        <section className="ring-panel chain-ring" aria-label="Live gift ring">
-          <div className="ring-panel-top"><span className="ring-badge"><i className={connected ? 'dot dot-live' : 'dot'} /> {connected ? 'Live ring' : 'Reconnecting'}</span>
+        <section className={`ring-panel chain-ring${isComplete ? ' chain-ring-complete' : ''}`} aria-label="Gift ring">
+          <div className="ring-panel-top"><span className="ring-badge"><i className={connected ? 'dot dot-live' : 'dot'} /> {connected ? 'Live ring' : 'Connecting to live updates'}</span>
             {connected && <span className="ring-meta"><Eye size={15} /> {watching} watching</span>}</div>
-          <Ring links={chain.links} open={isOpen} available={chain.spot === 'available'} complete={isComplete} celebrate={toast === 'The ring is complete!'} />
+          <Ring links={chain.links} open={isOpen} available={chain.spot === 'available'} complete={isComplete} celebrate={confirmingClose} />
           <div className="ring-panel-bottom"><span><i className="legend-dot legend-confirmed" /> Confirmed</span>
             {!isComplete && <span><i className="legend-dot legend-current" /> Current wish</span>}
             {isOpen && <span><i className="legend-dot legend-next" /> Next spot</span>}</div>
         </section>
         <section className="paper links-panel"><div className="section-title"><Link2 size={19} /><h2>Gift links</h2></div>
+          {chain.links.length === 1 && !isComplete && <p className="hint links-hint">The first wish starts the ring. New links appear as givers post their wishes.</p>}
           <ol className="link-list">{chain.links.map((link) => <li key={link.id}>
             <span className={`link-marker marker-${link.state}`}>{link.state === 'confirmed' ? <Check size={13} /> : link.state === 'skipped' ? <X size={13} /> : <Gift size={13} />}</span>
             <span>{link.name}</span><small>{link.state === 'confirmed' ? 'Confirmed' : link.state === 'current' ? 'Current wish' : 'Skipped'}</small>
@@ -227,24 +245,26 @@ export function ChainPage({ id }: { id: string }) {
         </section>
       </div>
       <div className="chain-column">
-        <section className="paper wish-panel">
-          <div className="wish-heading"><div className="section-title"><Sparkles size={19} /><h2>{isComplete ? 'Ring complete' : chain.status === 'closed' ? 'Final wish' : 'Current wish'}</h2></div>
-            {!isComplete && <span className="wish-badge">{chain.status === 'closed' ? 'Final gift' : spots[chain.spot]}</span>}</div>
-          {isComplete ? <p className="wish-quote">A little good came full circle.</p> : <>
-            <blockquote className="wish-quote">“{chain.current.wish}”</blockquote><p className="wish-byline">From {chain.current.name}</p>
-          </>}
+        {isComplete ? <section className="paper celebration-panel">
+          <span className="page-icon"><Sparkles size={25} /></span>
+          <h2>Full circle!</h2>
+          <p>{activeLinks === 1 ? 'The host closed the chain with just the first wish.' : `The final gift was confirmed. ${activeLinks} people made this ring together.`}</p>
+        </section> : <section className="paper wish-panel">
+          <div className="wish-heading"><div className="section-title"><Sparkles size={19} /><h2>{chain.status === 'closed' ? 'Final wish' : chain.spot === 'unlocked' ? 'Last granted wish' : 'Current wish'}</h2></div>
+            <span className="wish-badge">{chain.status === 'closed' ? 'Final gift' : spots[chain.spot]}</span></div>
+          <blockquote className="wish-quote">“{chain.current.wish}”</blockquote><p className="wish-byline">From {chain.current.name}</p>
           <div className="action-area">
             {chain.holdUntil && <Countdown until={chain.holdUntil} />}
             <StatusActions chain={chain} busy={busy} run={run} />
+            {error && !hostError && <p className="error" role="alert">{error.message}</p>}
           </div>
-        </section>
-        {error && <p className="error action-error" role="alert">{error}</p>}
-        <HostControls chain={chain} busy={busy} run={run} />
+        </section>}
+        <HostControls chain={chain} busy={busy} error={hostError ? error.message : undefined} run={run} />
         <ShareBox chain={chain} secret={key} />
         <PrivacyNote />
       </div>
     </div>
-    <div className="toast-region" role="status">{toast && toast !== dismissedToast && <div className="toast"><Sparkles size={19} /> {toast}
-      <button type="button" aria-label="Dismiss notification" onClick={() => setDismissedToast(toast)}><X size={17} /></button></div>}</div>
+    <div className="toast-region" role="status">{notice && notice.version !== dismissedNotice && <div className="toast" key={notice.version}><Sparkles size={19} /> {confirmingClose ? 'The ring is complete!' : `${notice.name} confirmed a gift!`}
+      <button type="button" aria-label="Dismiss notification" onClick={() => setDismissedNotice(notice.version)}><X size={17} /></button></div>}</div>
   </main>
 }

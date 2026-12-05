@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Action, ChainView, LiveMessage } from './protocol.ts'
+import type { Action, ChainEvent, ChainView, LiveMessage } from './protocol.ts'
 
 const validKey = (key: string | null): key is string => !!key && /^[a-f0-9]{64}$/.test(key)
 const keyName = (id: string) => `gift-chain:${id}`
@@ -48,12 +48,17 @@ export async function api(path: string, key?: string, input?: unknown, signal?: 
   const response = await fetch(path, {
     method: input === undefined ? 'GET' : 'POST',
     headers, body: input === undefined ? undefined : JSON.stringify(input), cache: 'no-store', signal,
+  }).catch((error: unknown) => {
+    if (signal?.aborted) throw error
+    throw new ApiError('Could not reach Gift Chain. Check your connection and try again.', 0)
   })
   if (!response.ok) {
     const data = await response.json().catch(() => null)
     throw new ApiError(data?.error ?? 'The server is temporarily unavailable. Please try again.', response.status)
   }
-  return response.json()
+  return response.json().catch(() => {
+    throw new ApiError('Gift Chain sent an unexpected response. Please try again.', 502)
+  })
 }
 
 export function useChain(id: string, preview = false) {
@@ -62,31 +67,32 @@ export function useChain(id: string, preview = false) {
   const [chain, setChain] = useState<ChainView>()
   const [watching, setWatching] = useState(0)
   const [connected, setConnected] = useState(false)
-  const [loadError, setLoadError] = useState('')
-  const [toast, setToast] = useState('')
+  const [loadError, setLoadError] = useState<'missing' | 'unavailable'>()
+  const [attempt, setAttempt] = useState(0)
+  const [notice, setNotice] = useState<ChainEvent>()
   const seenEvent = useRef<number | undefined>(undefined)
   const path = `/api/chains/${id}`
 
   const apply = useCallback((next: ChainView) => {
     setChain((current) => current && (current.version > next.version ||
       (current.version === next.version && current.deadlinePassed && !next.deadlinePassed)) ? current : next)
-    setLoadError('')
+    setLoadError(undefined)
   }, [])
 
   useEffect(() => {
     if (!chain) return
     const event = chain.event
     if (event && seenEvent.current !== undefined && event.version > seenEvent.current && !preview) {
-      setToast(event.type === 'completed' ? 'The ring is complete!' : `${event.name} confirmed a gift!`)
+      setNotice(event)
     }
     seenEvent.current = Math.max(seenEvent.current ?? 0, event?.version ?? 0)
   }, [chain, preview])
 
   useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(''), 5000)
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(undefined), 5000)
     return () => clearTimeout(timer)
-  }, [toast])
+  }, [notice])
 
   useEffect(() => {
     if (preview || !key || recoverKey() !== key) return
@@ -108,7 +114,7 @@ export function useChain(id: string, preview = false) {
       } catch (error) {
         if (!active || keyRef.current !== key || online) return
         permanentError = error instanceof ApiError && error.status === 404
-        setLoadError(permanentError && error instanceof ApiError ? error.message : 'Could not reach the chain. Retrying…')
+        setLoadError(permanentError ? 'missing' : 'unavailable')
       }
     }
 
@@ -153,7 +159,12 @@ export function useChain(id: string, preview = false) {
         if (socket.readyState === WebSocket.OPEN) socket.close()
       }
     }
-  }, [apply, key, path])
+  }, [apply, attempt, key, path])
+
+  function retry() {
+    setLoadError(undefined)
+    setAttempt((value) => value + 1)
+  }
 
   async function act(action: Action) {
     let secret = keyRef.current
@@ -169,7 +180,7 @@ export function useChain(id: string, preview = false) {
     return next
   }
 
-  return { chain, watching, connected, loadError, toast, key, act }
+  return { chain, watching, connected, loadError, notice, key, act, retry }
 }
 
 export function chainUrl(id: string, key?: string) {

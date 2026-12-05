@@ -81,8 +81,10 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .ring-star:nth-of-type(3n) { opacity: .32; }
 .ring-track { fill: none; stroke: #ddd5ad61; stroke-width: 1.25; stroke-dasharray: 1 6; stroke-linecap: round; }
 .ring-inner { fill: none; stroke: #c9d9a722; stroke-width: 1; }
-.ring-segment { fill: none; stroke-width: 2; }
+.ring-segment { fill: none; stroke-width: 2; stroke-linecap: round; }
 .segment-lit { stroke: #b6ce98; }
+.segment-lit[pathLength] { animation: light-link .65s ease-out; }
+@keyframes light-link { from { stroke-dasharray: 1 1; stroke-dashoffset: 1; opacity: .45; } to { stroke-dasharray: 1 1; stroke-dashoffset: 0; opacity: 1; } }
 .segment-pending { stroke: #e9c68e; stroke-dasharray: 4 7; animation: travel 2.4s linear infinite; }
 @keyframes travel { to { stroke-dashoffset: -22; } }
 .ring-center { fill: #fff7e7; color: #edce99; }
@@ -91,8 +93,8 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .ring-count { fill: #e3d3af; font-size: 8.8px; letter-spacing: .14em; font-weight: 800; }
 .ring-node { animation: node-in .4s ease-out both; }
 @keyframes node-in { from { opacity: .55; } to { opacity: 1; } }
-.node-disc { fill: #dbe6bc; stroke: #f3f4d4; stroke-width: 1; }
-.node-gift { color: #254234; }
+.node-disc { fill: #dbe6bc; stroke: #f3f4d4; stroke-width: 1; transition: fill .45s, stroke .45s; }
+.node-gift { color: #254234; transition: color .45s; }
 .node-current .node-disc { fill: #f0ab83; stroke: #ffe0b3; }
 .node-current .node-gift { color: #743525; }
 .node-empty .node-disc { fill: #234c3d; stroke: #ecd59e; stroke-dasharray: 3 2.5; }
@@ -102,7 +104,12 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .node-empty .node-label { fill: #e8d6a8; }
 .ring-pulse { fill: none; stroke: #edab7f; opacity: .6; stroke-width: 1; transform-box: fill-box; transform-origin: center; animation: pulse 2.8s ease-out infinite; }
 @keyframes pulse { 0%, 15% { transform: scale(.95); opacity: .68; } 75%, 100% { transform: scale(1.29); opacity: 0; } }
-.ring-complete .segment-lit { stroke: #f0ce8a; stroke-width: 3; }
+.chain-ring-complete { background: radial-gradient(ellipse at 50% 45%, #3b5b42 0, #163d32 66%, #123328 100%); }
+.ring-complete .segment-lit { stroke: #f0ce8a; stroke-width: 3; animation: none; }
+.ring-complete .node-disc { fill: #f3d29a; stroke: #ffecbf; }
+.ring-complete .ring-center-medallion { fill: #edce9930; stroke: #edce99; }
+.closing-trace { fill: none; stroke: #fff5ca; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1 1; opacity: 0; animation: close-ring 1.25s ease-out; }
+@keyframes close-ring { 0% { stroke-dashoffset: 1; opacity: 1; } 44% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
 .confetti { pointer-events: none; }
 .confetti rect { fill: #f2bb82; opacity: 0; animation: burst 1.8s var(--delay) cubic-bezier(.12,.65,.4,1) both; }
 .confetti rect:nth-child(3n) { fill: #d2e3ad; }
@@ -183,12 +190,13 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .link-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr)); gap: 7px; margin: 13px 0 0; padding: 0; }
 .link-list li { display: grid; grid-template-columns: auto 1fr; column-gap: 7px; align-items: center; padding: 6px; border: 1px solid #eeece2; border-radius: 7px; font-weight: 680; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
 .link-list small { grid-column: 2; font-size: 10px; font-weight: 560; color: var(--muted); }
+.links-hint { margin-top: 8px; }
 .link-marker { grid-row: span 2; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #e7ecdd; color: #3a694c; }
 .marker-current { background: #f6e5d9; color: #974936; }
 .marker-skipped { background: #eeeae1; color: #6a6559; }
-.toast-region { position: fixed; z-index: 2; bottom: 15px; right: 15px; max-width: calc(100% - 30px); }
+.toast-region { position: fixed; z-index: 2; bottom: max(15px, env(safe-area-inset-bottom)); right: 15px; max-width: calc(100% - 30px); }
 .toast { display: flex; align-items: center; gap: 9px; color: #fff8e5; border: 1px solid #618371; border-radius: 11px; padding: 9px 10px 9px 13px; background: #204637; box-shadow: 0 8px 23px #102c2440; animation: node-in .25s ease-out; overflow-wrap: anywhere; }
-.toast button { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 6px; color: inherit; background: #ffffff1c; }
+.toast button { flex: 0 0 40px; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 6px; color: inherit; background: #ffffff1c; }
 
 .create-layout { display: grid; gap: 21px; }
 .create-intro p, .empty-page p { color: var(--muted); font-size: 16px; line-height: 1.6; margin-top: 13px; max-width: 35ch; }
@@ -214,6 +222,12 @@ legend { margin-bottom: 7px; padding: 0; }
 .chip[aria-pressed=true] { background: #e9efe1; border-color: #6b947a; color: #2e6548; }
 .error { color: #852f23; background: #f9e9e1; border: 1px solid #edc9bb; border-radius: 8px; padding: 9px 11px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .empty-page .button { margin-top: 17px; }
+.empty-card { max-width: 620px; padding: clamp(23px, 5vw, 42px); }
+.empty-card h1 { font-size: clamp(33px, 6vw, 55px); }
+.celebration-panel { background: radial-gradient(ellipse at top right, #f6e8c7, transparent 68%), var(--panel); border-color: #ddc79b; }
+.celebration-panel .page-icon { color: #775120; background: #f3e4bb; }
+.celebration-panel h2 { font-size: clamp(35px, 6vw, 48px); line-height: 1; letter-spacing: -.055em; }
+.celebration-panel p { color: var(--muted); font-size: 15px; line-height: 1.6; margin-top: 11px; }
 
 @media (min-width: 545px) {
   .shell { width: min(100% - 70px, 1184px); }
@@ -268,8 +282,16 @@ legend { margin-bottom: 7px; padding: 0; }
   .hero { padding-top: 31px; }
   .hero-actions .button { padding-inline: 11px; gap: 6px; font-size: 13px; }
   .hero-actions .button svg { width: 15px; }
+  .chain-heading { margin-bottom: 17px; }
+  .chain-page .back-link { margin-bottom: 17px; }
+  .chain-ring { min-height: 0; }
+  .node-label { font-size: 15px; }
+  .ring-count { font-size: 11px; }
+  .chain-page .button-small { min-height: 44px; }
+  .copy-field input { font-size: 16px; }
+  .create-form > .button, .panel-form > .button { justify-self: stretch; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-  .confetti { display: none; }
+  .confetti, .closing-trace { display: none; }
 }

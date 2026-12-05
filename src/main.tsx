@@ -36,7 +36,7 @@ function Landing() {
       <div className="hero-copy">
         <p className="eyebrow hero-kicker"><Sparkles size={15} /> THE PAY-IT-FORWARD GIFT RING</p>
         <h1 id="hero-title">A little good<br /><em>goes around.</em></h1>
-        <p className="hero-description">Grant a wish, make one of your own, and watch a little kindness come full circle.</p>
+        <p className="hero-description">Give someone the gift they wished for. Once they confirm it, you get to make a wish of your own.</p>
         <div className="hero-actions">
           <a className="button button-primary" href="/chain/demo">Join the demo chain <ArrowRight size={18} /></a>
           <a className="button button-outline" href="/create">Start a chain <Plus size={17} /></a>
@@ -77,13 +77,19 @@ function Footer() {
 
 const path = location.pathname.replace(/\/$/, '') || '/'
 const chainPath = path.match(/^\/chain\/(demo|gc-[a-f0-9]{24})$/)
+if (path === '/create') document.title = 'Start a chain · Gift Chain'
+else if (path !== '/' && !chainPath) document.title = 'Page not found · Gift Chain'
 
 function App() {
   return <>
     <a className="skip-link" href="#main">Skip to content</a>
     <Header landing={path === '/'} />
     {chainPath ? <ChainPage id={chainPath[1]} /> : path === '/create' ? <CreatePage /> : path === '/' ? <Landing /> :
-      <main id="main" className="shell empty-page"><h1>Page not found</h1><a className="button button-outline" href="/">Back to Gift Chain</a></main>}
+      <main id="main" className="shell empty-page"><section className="paper empty-card">
+        <span className="page-icon"><Link2 size={25} /></span>
+        <h1>Page not found</h1><p>Check the address or return to Gift Chain.</p>
+        <a className="button button-outline" href="/">Back to Gift Chain</a>
+      </section></main>}
     <Footer />
   </>
 }

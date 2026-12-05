@@ -42,7 +42,7 @@ export function CreatePage() {
       <div className="create-intro">
         <span className="page-icon"><Gift size={26} strokeWidth={1.65} /></span>
         <h1>Start a chain</h1>
-        <p>Set the rules and make the first wish. Once your chain is open, share it with the people you’d like to invite.</p>
+      <p>Choose what people can give, post the first wish, then share your chain’s link to invite someone in.</p>
       </div>
       <form className="paper create-form" onSubmit={create}>
         <div className="field-row">
