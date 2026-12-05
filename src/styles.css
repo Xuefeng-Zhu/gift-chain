@@ -88,9 +88,9 @@ h3 { font-size: 1.15rem; }
 .wreath-link { fill: none; stroke: var(--red); stroke-width: 3; }
 .medallion-edge { fill: var(--paper); stroke: var(--red); stroke-width: .85; }
 .medallion-solid, .medallion-shadow { fill: var(--red); }
-.medallion-shadow { transform: translate(3px, 4px); }
-.medallion-lift { transform: translate(-2px, -3px); }
-.medallion-outline, .medallion-waiting { fill: var(--paper); stroke: var(--red); stroke-width: 1; }
+.medallion-outline, .medallion-waiting { stroke: var(--red); stroke-width: 1; }
+.medallion-outline { fill: none; }
+.medallion-waiting { fill: var(--paper); }
 .motif { color: var(--red); fill: currentColor; }
 .motif-paper { color: var(--paper); }
 .medallion-tab { fill: var(--paper); }
@@ -157,7 +157,7 @@ input:not([type=radio]), textarea, select {
   width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px;
   border: 1px solid var(--red); border-radius: 0; color: var(--ink); background: var(--paper); font-size: 1rem;
 }
-input::placeholder, textarea::placeholder { color: var(--ink); opacity: 1; }
+input::placeholder, textarea::placeholder { color: #71655d; font-weight: 400; opacity: 1; }
 textarea { resize: vertical; }
 fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
 legend { margin-bottom: 7px; padding: 0; }

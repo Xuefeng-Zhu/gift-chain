@@ -43,8 +43,10 @@ export function Ring({ links, complete = false, open = true, spot = 'available',
     id: 'open', name: claimant ?? (spot === 'available' ? 'Next spot' : 'Wish slot'), state: spot, index: links.length,
   }] : visible
   const total = nodes.length
-  const radius = total < 2 ? 0 : total === 2 ? 104 : 163
-  const scale = total > 7 ? 1.15 : total === 7 ? 1.34 : 1.47
+  const radius = total < 2 ? 0 : total === 2 ? 104 : 168
+  const spacing = 2 * radius * Math.sin(Math.PI / Math.max(total, 2))
+  // Leave room for the offset shadow and the name tab between adjacent centers.
+  const scale = total < 2 ? 1.47 : Math.min(1.47, spacing / 132)
   const positions = nodes.map((_, index) => polar((index - .5) * 2 * Math.PI / total - Math.PI / 2, radius))
   const stateLabels = {
     confirmed: 'gift confirmed', current: 'current wish', skipped: 'skipped',
@@ -71,10 +73,10 @@ export function Ring({ links, complete = false, open = true, spot = 'available',
       const tabWidth = Math.max(34, [...label].length * 6 + 12)
       return <g key={node.id} transform={`translate(${x} ${y}) scale(${scale})`}>
         <title>{node.name} · {stateLabels[node.state]}</title>
-        {lifted && <path className="medallion-shadow" d={scallopedEdge} />}
-        <g className={lifted ? 'medallion-lift' : undefined}>
-          {lifted && <circle className="medallion-outline" r="54" />}
+        {lifted && <circle className="medallion-shadow" cx="4" cy="5" r="49" />}
+        <g>
           <path className="medallion-edge" d={scallopedEdge} />
+          {lifted && <circle className="medallion-outline" r="46.5" />}
           <circle className={solid ? 'medallion-solid' : 'medallion-waiting'} r="44" />
           <g className={solid ? 'motif motif-paper' : 'motif'}>
             {node.state !== 'locked' && motifs[node.index % motifs.length]}
