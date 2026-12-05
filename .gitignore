@@ -5,3 +5,7 @@ dist/
 .env.*
 codex-run1.log
 codex-run*.log
+
+/video/.recording/
+/video/gift-chain-demo.mp4
+/video/contact.png
