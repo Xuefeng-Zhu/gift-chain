@@ -12,7 +12,8 @@ export default defineConfig({
     name: 'gift-chain-social-card',
     apply: 'build',
     transformIndexHtml(html) {
-      const origin = process.env.DEPLOY_PRIME_URL || process.env.URL
+      const envOrigin = process.env.DEPLOY_PRIME_URL || process.env.URL
+      const origin = envOrigin && !envOrigin.includes('site-name') ? envOrigin : 'https://gift-chain-unwrapped.netlify.app'
       const image = origin ? new URL('/gift-chain-og.png', origin).href : '/gift-chain-og.png'
       return injectSocial(html, socialTags(siteTitle, siteDescription, image))
     },
