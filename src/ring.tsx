@@ -1,22 +1,10 @@
 import { useId } from 'react'
-import type { PublicLink } from './protocol.ts'
+import { polar, scallopedEdge } from './papercut.ts'
+import type { PublicLink, Reaction, RingEvent } from './protocol.ts'
 
 export const sampleLinks: PublicLink[] = ['June', 'Maya', 'Leo', 'Priya', 'Sam'].map((name, index) => ({
   id: `demo-${index}`, name, state: index === 4 ? 'current' : 'confirmed',
 }))
-
-function polar(angle: number, radius: number) {
-  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius }
-}
-
-const scallops = 44
-const step = 2 * Math.PI / scallops
-const edge = Array.from({ length: scallops }, (_, index) => {
-  const tip = polar((index + .5) * step, 53)
-  const end = polar((index + 1) * step, 49)
-  return `Q${tip.x} ${tip.y} ${end.x} ${end.y}`
-}).join(' ')
-const scallopedEdge = `M49 0 ${edge}Z`
 
 const motifs = [
   <g fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
@@ -31,10 +19,13 @@ const motifs = [
   <path fillRule="evenodd" d="M0-36C5-26 15-15 2-9 7-16 1-21 0-24-1-21-7-16-2-9-15-15-5-26 0-36ZM-11-6Q0-1 11-6V28H25L19 34H-19L-25 28H-11Z" />,
 ]
 
+export type Flight = { event: RingEvent; id: string | number; duration: number }
+
 type SpotState = 'available' | 'locked' | 'unlocked'
 
-export function Ring({ links, complete = false, open = true, spot = 'available', claimant, celebrate = false }: {
+export function Ring({ links, complete = false, open = true, spot = 'available', claimant, celebrate = false, flight, reactions = [], replaySeat, unfold }: {
   links: PublicLink[]; complete?: boolean; open?: boolean; spot?: SpotState; claimant?: string; celebrate?: boolean;
+  flight?: Flight; reactions?: { id: number; reaction: Reaction }[]; replaySeat?: number; unfold?: number;
 }) {
   const id = useId()
   const seats = links.flatMap((link, index) => link.state === 'skipped' ? [] : [{ ...link, index }])
@@ -53,6 +44,22 @@ export function Ring({ links, complete = false, open = true, spot = 'available',
     available: 'waiting', locked: 'wish locked', unlocked: 'wish unlocked',
   }
   const closingPath = total > 2 ? `M${positions.at(-1)!.x} ${positions.at(-1)!.y} A${radius} ${radius} 0 0 1 ${positions[0].x} ${positions[0].y}` : undefined
+
+  const from = flight ? nodes.findIndex((node) => node.index === flight.event.from) : -1
+  const to = flight ? nodes.findIndex((node) => node.index === flight.event.to) : -1
+  const start = positions[from]
+  const end = positions[to]
+  let motionPath: string | undefined
+  if (start && end && from !== to) {
+    const difference = to - from
+    const clockwise = difference > 0 && difference <= total / 2 || difference < -total / 2
+    // Every gift goes backward around the wreath, including the final host-to-tail gift.
+    const sweep = difference === -1 || (from === 0 && to === total - 1) ? 0 : Number(clockwise)
+    const segment = total === 2
+      ? complete ? `A${radius} 43 0 0 0` : `Q0 -38`
+      : `A${radius} ${radius} 0 0 ${sweep}`
+    motionPath = `M${start.x} ${start.y} ${segment} ${end.x} ${end.y}`
+  }
 
   return <svg className="ring" viewBox={total < 3 ? '-245 -104 490 208' : '-245 -245 490 490'}
     role="img" aria-labelledby={`${id}-title`} aria-describedby={`${id}-seats`}>
@@ -74,15 +81,18 @@ export function Ring({ links, complete = false, open = true, spot = 'available',
       return <g key={node.id} transform={`translate(${x} ${y}) scale(${scale})`}>
         <title>{node.name} · {stateLabels[node.state]}</title>
         {lifted && <circle className="medallion-shadow" cx="4" cy="5" r="49" />}
-        <g>
+        {node.index === replaySeat && <circle r="55" className="replay-halo" />}
+        <g key={motionPath && index === to ? flight?.id : undefined}
+          className={motionPath && index === to ? 'stamp-medallion' : undefined}
+          style={motionPath && index === to ? { animationDelay: `${flight?.duration}ms` } : undefined}>
           <path className="medallion-edge" d={scallopedEdge} />
           {lifted && <circle className="medallion-outline" r="46.5" />}
           <circle className={solid ? 'medallion-solid' : 'medallion-waiting'} r="44" />
           <g className={solid ? 'motif motif-paper' : 'motif'}>
             {node.state !== 'locked' && motifs[node.index % motifs.length]}
           </g>
-          {(node.state === 'locked' || node.state === 'unlocked') &&
-            <g className={node.state === 'unlocked' ? 'wish-fold wish-unfolding' : 'wish-fold'}>
+          {(node.state === 'locked' || node.state === 'unlocked' || node.index === unfold) &&
+            <g className={node.state === 'unlocked' || node.index === unfold ? 'wish-fold wish-unfolding' : 'wish-fold'}>
               <path d="M-26-29H17L30-16V29H-26Z" />
               <path d="M17-29V-16H30M2-28V29M-17-8H-5M-17 0H-5M-17 8H-5" fill="none" />
             </g>}
@@ -91,5 +101,18 @@ export function Ring({ links, complete = false, open = true, spot = 'available',
         </g>
       </g>
     })}
+    {motionPath && flight && <g key={flight.id} className="transit-envelope" data-transit style={{ animationDelay: `${flight.duration}ms` }}>
+      <animateMotion dur={`${flight.duration}ms`} path={motionPath} fill="freeze" />
+      <path d="M-24-15H24V15H-24Z" className="envelope-paper" />
+      <path d="M-24-15 0 3 24-15M-24 15-6 0M24 15 6 0" className="envelope-fold" />
+      <path d="M0 7C-14-2-5-9 0-4 5-9 14-2 0 7Z" className="envelope-seal" />
+    </g>}
+    {reactions.map(({ id: reactionId, reaction }) => <g key={reactionId} aria-hidden="true"
+      transform={`translate(${((reactionId * 67) % 201) - 100} 13)`}>
+      <g className="ring-reaction" data-reaction={reaction}>
+        <path d={scallopedEdge} transform="scale(.43)" />
+        <g transform="scale(.39)">{motifs[reaction === 'heart' ? 4 : 0]}</g>
+      </g>
+    </g>)}
   </svg>
 }

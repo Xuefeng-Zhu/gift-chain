@@ -200,3 +200,35 @@ legend { margin-bottom: 7px; padding: 0; }
   .wish-unfolding { display: none; }
   .closing-trace { animation: none; }
 }
+
+.ring-community { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 11px; border-top: 1px solid #c8202f25; padding-top: 8px; }
+.presence-row { min-width: 0; margin: 0; color: var(--ink); font-size: .78rem; overflow-wrap: anywhere; }
+.presence-row strong { color: var(--red); margin-right: 5px; }
+.reaction-buttons { display: flex; gap: 6px; }
+.reaction-buttons button { display: grid; place-items: center; width: 44px; min-height: 44px; border: 1px solid #c8202f55; border-radius: 50%; color: var(--red); background: var(--paper); }
+.reaction-buttons button:hover:not(:disabled) { color: var(--paper); background: var(--red); }
+.reaction-buttons button:disabled { opacity: .5; }
+.ring-status { min-height: 1.5em; margin: 4px 0 8px; color: var(--red); font-size: .9rem; }
+.replay-controls { border-top: 1px solid #c8202f25; padding-top: 8px; }
+.replay-controls label { display: grid; gap: 4px; font-size: .85rem; }
+.replay-controls input { width: 100%; min-height: 28px; accent-color: var(--red); }
+.keepsake-actions { margin-top: 16px; }
+.replay-halo { fill: none; stroke: var(--red); stroke-width: 2; stroke-dasharray: 3 4; }
+.transit-envelope { pointer-events: none; animation: envelope-away 90ms both; animation-fill-mode: forwards; }
+.envelope-paper { fill: var(--paper); stroke: var(--red); stroke-width: 3; stroke-linejoin: round; }
+.envelope-fold { fill: none; stroke: var(--red); stroke-width: 1.6; }
+.envelope-seal { fill: var(--red); }
+.stamp-medallion { animation: stamp .3s ease-out; transform-origin: 0 0; }
+.ring-reaction { color: var(--paper); fill: currentColor; animation: float-reaction 1.7s ease-out both; }
+.ring-reaction > path { fill: var(--red); }
+@keyframes envelope-away { to { opacity: 0; } }
+@keyframes stamp { 30% { transform: scale(.86, 1.12); } 65% { transform: scale(1.09, .94); } }
+@keyframes float-reaction { from { opacity: .85; transform: translateY(0) scale(.8); } 20% { opacity: 1; } to { opacity: 0; transform: translateY(-90px) scale(1.12); } }
+@media (prefers-reduced-motion: reduce) {
+  .transit-envelope { display: none; }
+  .stamp-medallion, .ring-reaction { animation: none; }
+}
+
+.skip-link:not(:focus-visible) { clip-path: inset(50%); }
+.replay-controls { width: min(100%, 320px); }
+.keepsake-actions { justify-content: center; }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Action, ChainEvent, ChainView, LiveMessage } from './protocol.ts'
+import type { Action, ChainEvent, ChainView, LiveMessage, Reaction } from './protocol.ts'
 
 const validKey = (key: string | null): key is string => !!key && /^[a-f0-9]{64}$/.test(key)
 const keyName = (id: string) => `gift-chain:${id}`
@@ -65,7 +65,11 @@ export function useChain(id: string, preview = false) {
   const [key, setKey] = useState(() => preview ? undefined : recoverKey() ?? savedKey(id))
   const keyRef = useRef(key)
   const [chain, setChain] = useState<ChainView>()
-  const [watching, setWatching] = useState(0)
+  const [presence, setPresence] = useState({ watching: 0, names: [] as string[] })
+  const [transit, setTransit] = useState<Extract<LiveMessage, { type: 'transit' }>>()
+  const [reactions, setReactions] = useState<{ id: number; reaction: Reaction }[]>([])
+  const reactionId = useRef(0)
+  const socketRef = useRef<WebSocket | undefined>(undefined)
   const [connected, setConnected] = useState(false)
   const [loadError, setLoadError] = useState<'missing' | 'unavailable'>()
   const [attempt, setAttempt] = useState(0)
@@ -105,6 +109,8 @@ export function useChain(id: string, preview = false) {
     let permanentError = false
     let failures = 0
     let socket: WebSocket | undefined
+    let transitTimer: ReturnType<typeof setTimeout> | undefined
+    const reactionTimers = new Set<ReturnType<typeof setTimeout>>()
     let retry: ReturnType<typeof setTimeout> | undefined
     const abort = new AbortController()
     const refresh = async () => {
@@ -124,6 +130,7 @@ export function useChain(id: string, preview = false) {
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
       const live = new WebSocket(url)
       socket = live
+      socketRef.current = live
       live.onopen = () => live.send(JSON.stringify({ type: 'subscribe', token: key }))
       live.onmessage = ({ data }) => {
         if (!active || keyRef.current !== key) return
@@ -134,7 +141,21 @@ export function useChain(id: string, preview = false) {
           setConnected(true)
           apply(message.chain)
         }
-        if ('watching' in message) setWatching(message.watching)
+        if (message.type === 'snapshot' || message.type === 'presence') {
+          setPresence({ watching: message.watching, names: message.names })
+        } else if (message.type === 'transit') {
+          clearTimeout(transitTimer)
+          setTransit(message)
+          transitTimer = setTimeout(() => setTransit(undefined), 2600)
+        } else if (message.type === 'reaction') {
+          const id = ++reactionId.current
+          setReactions((items) => [...items.slice(-11), { id, reaction: message.reaction }])
+          const timer = setTimeout(() => {
+            reactionTimers.delete(timer)
+            setReactions((items) => items.filter((item) => item.id !== id))
+          }, 1750)
+          reactionTimers.add(timer)
+        }
       }
       live.onclose = () => {
         if (!active) return
@@ -151,6 +172,11 @@ export function useChain(id: string, preview = false) {
     return () => {
       active = false
       setConnected(false)
+      socketRef.current = undefined
+      setTransit(undefined)
+      setReactions([])
+      clearTimeout(transitTimer)
+      for (const timer of reactionTimers) clearTimeout(timer)
       abort.abort()
       clearTimeout(retry)
       clearInterval(poll)
@@ -180,7 +206,12 @@ export function useChain(id: string, preview = false) {
     return next
   }
 
-  return { chain, watching, connected, loadError, notice, key, act, retry }
+  function react(reaction: Reaction) {
+    const socket = socketRef.current
+    if (connected && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'reaction', reaction }))
+  }
+
+  return { chain, ...presence, transit, reactions, react, connected, loadError, notice, key, act, retry }
 }
 
 export function chainUrl(id: string, key?: string) {

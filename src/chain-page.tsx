@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, Copy, Eye, Gift, Link2, LockKeyhole, RefreshCw, Sparkles, WifiOff, X,
+  ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, Copy, Gift, Link2, LockKeyhole, RefreshCw, Sparkles, WifiOff, X,
 } from 'lucide-react'
 import { chainUrl, copyText, useChain } from './live.ts'
 import { PrivacyNote } from './privacy.tsx'
 import { formatLabels, formats, money } from './protocol.ts'
 import type { Action, ChainView, GiftInput } from './protocol.ts'
-import { Ring } from './ring.tsx'
+import { KeepsakeActions, RingExperience } from './ring-extras.tsx'
 
 const amountFormats = formats.filter((format) => format !== 'any')
 const labels = { note: 'Note', link: 'Link', photo: 'Photo URL', sent: 'Sent separately' } as const
@@ -172,7 +172,8 @@ function HostControls({ chain, busy, error, run }: { chain: ChainView; busy: boo
 }
 
 export function ChainPage({ id }: { id: string }) {
-  const { chain, watching, connected, loadError, notice, key, act, retry } = useChain(id)
+  const live = useChain(id)
+  const { chain, loadError, notice, key, act, retry } = live
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ action: Action['type']; message: string }>()
   const [dismissedNotice, setDismissedNotice] = useState<number>()
@@ -227,16 +228,7 @@ export function ChainPage({ id }: { id: string }) {
         {chain.deadline && <span><Clock3 size={16} /> {new Date(chain.deadline).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>}</div>
     </div>
     <div className="chain-grid">
-      <section className="ring-panel chain-ring" aria-label="Gift ring">
-        <div className="ring-panel-top"><span className="ring-badge"><i className={connected ? 'dot dot-live' : 'dot'} /> {connected ? 'Live ring' : 'Connecting to live updates'}</span>
-          {connected && <span className="ring-meta"><Eye size={15} /> {watching} watching</span>}</div>
-        <Ring links={chain.links} open={isOpen} complete={isComplete} celebrate={confirmingClose}
-          spot={chain.spot === 'available' ? 'available' : chain.spot === 'unlocked' ? 'unlocked' : 'locked'}
-          claimant={chain.you?.slotId ? chain.you.name : undefined} />
-        <div className="ring-panel-bottom"><span><i className="legend-dot legend-confirmed" /> Confirmed</span>
-          {!isComplete && <span><i className="legend-dot legend-current" /> Current wish</span>}
-          {isOpen && <span><i className="legend-dot legend-next" /> {chain.spot === 'available' ? 'Next spot' : chain.spot === 'unlocked' ? 'Wish unlocked' : 'Wish locked'}</span>}</div>
-      </section>
+      <RingExperience {...live} chain={chain} celebrate={confirmingClose} />
       <section className="paper links-panel"><div className="section-title"><Link2 size={19} /><h2>Gift links</h2></div>
         {chain.links.length === 1 && !isComplete && <p className="hint links-hint">The first wish starts the ring. New links appear as givers post their wishes.</p>}
         <ol className="link-list">{chain.links.map((link) => <li key={link.id}>
@@ -249,6 +241,7 @@ export function ChainPage({ id }: { id: string }) {
           <span className="page-icon"><Sparkles size={25} /></span>
           <h2>Full circle!</h2>
           <p>{activeLinks === 1 ? 'The host closed the chain with just the first wish.' : `The final gift was confirmed. ${activeLinks} people made this ring together.`}</p>
+          <KeepsakeActions chain={chain} />
         </section> : <section className="paper wish-panel">
           <div className="wish-heading"><div className="section-title"><Sparkles size={19} /><h2>{chain.status === 'closed' ? 'Final wish' : chain.spot === 'unlocked' ? 'Last granted wish' : 'Current wish'}</h2></div>
             <span className="wish-badge">{chain.status === 'closed' ? 'Final gift' : spots[chain.spot]}</span></div>
@@ -256,6 +249,9 @@ export function ChainPage({ id }: { id: string }) {
           <div className="action-area">
             {chain.holdUntil && <Countdown until={chain.holdUntil} />}
             <StatusActions chain={chain} busy={busy} run={run} />
+            {demo && isOpen && chain.you?.linked && chain.spot === 'available' &&
+              <button className="button button-small" disabled={busy} onClick={() => void run({ type: 'finish-demo' })}>Close the demo ring</button>}
+            {demo && chain.status === 'closed' && <p className="hint">Netlify Server is delivering the demo’s final gift.</p>}
             {error && !hostError && <p className="error" role="alert">{error.message}</p>}
           </div>
         </section>}

@@ -28,7 +28,9 @@ const steps = [
 ]
 
 function Landing() {
-  const { chain, connected } = useChain('demo', true)
+  const { chain, connected, transit, reactions } = useChain('demo', true)
+  const complete = chain?.status === 'complete'
+  const open = !chain || chain.status === 'open'
   const spot = !chain || chain.spot === 'available' ? 'available' : chain.spot === 'unlocked' ? 'unlocked' : 'locked'
   return <main id="main" className="shell landing">
     <section className="hero" aria-labelledby="hero-title">
@@ -37,7 +39,7 @@ function Landing() {
         <h1 id="hero-title">A little good<br /><em>goes around.</em></h1>
         <p className="hero-description">Give someone the gift they wished for. Once they confirm it, you get to make a wish of your own.</p>
         <div className="hero-actions">
-          <a className="button button-primary" href="/chain/demo">Join the demo chain <ArrowRight size={18} /></a>
+          <a className="button button-primary" href="/chain/demo">{complete ? 'See the demo replay' : 'Join the demo chain'} <ArrowRight size={18} /></a>
           <a className="button button-outline" href="/create">Start a chain <Plus size={17} /></a>
         </div>
         <p className="hero-note"><Check size={15} /> Free to try <span aria-hidden="true">·</span> No account needed</p>
@@ -47,12 +49,14 @@ function Landing() {
           <span className="ring-badge"><i className={connected ? 'dot dot-live' : 'dot'} /> {connected ? 'Live demo' : 'Demo chain'}</span>
           <span className="ring-meta">DIGITAL <b aria-hidden="true">/</b> $0 LIMIT</span>
         </div>
-        <Ring links={chain?.links ?? sampleLinks} spot={spot} />
+        <Ring links={chain?.links ?? sampleLinks} spot={spot} complete={complete} open={open}
+          flight={transit && { event: transit.event, id: transit.version, duration: 1600 }} reactions={reactions} />
         <div className="ring-panel-bottom">
           <span><i className="legend-dot legend-confirmed" /> Confirmed</span>
-          <span><i className="legend-dot legend-current" /> Current wish</span>
-          <span><i className="legend-dot legend-next" /> {spot === 'available' ? 'Next spot' : spot === 'unlocked' ? 'Wish unlocked' : 'Wish locked'}</span>
+          {!complete && <span><i className="legend-dot legend-current" /> Current wish</span>}
+          {open && <span><i className="legend-dot legend-next" /> {spot === 'available' ? 'Next spot' : spot === 'unlocked' ? 'Wish unlocked' : 'Wish locked'}</span>}
         </div>
+        {transit && <p className="ring-status" role="status">Gift in transit · {transit.fromName} to {transit.toName}</p>}
       </div>
     </section>
     <section id="how-it-works" className="how" aria-labelledby="how-title">
