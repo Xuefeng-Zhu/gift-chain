@@ -29,6 +29,7 @@ export type RingEvent = {
   type: 'claim' | 'sent' | 'confirmed' | 'wish'
   at: number
   from: number
+  fromName?: string
   to: number
 }
 export type Reaction = 'snowflake' | 'heart'
@@ -68,6 +69,7 @@ export type CreateInput = {
   title: string
   name: string
   wish: string
+  timeZone?: string
   ceiling: number
   format: Format
   deadline?: string

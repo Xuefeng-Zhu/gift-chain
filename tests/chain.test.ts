@@ -94,8 +94,10 @@ describe('Gift Chain rules', () => {
     expect(view(chain, now, host).you?.stage).toBe('closing')
     send(host)
     expect(view(chain, now).status).toBe('closed')
-    confirm(giver)
-    expect(view(chain, now)).toMatchObject({ status: 'complete', event: { type: 'completed', name: 'Juniper' } })
+    expect(chain.completedAt).toBeUndefined()
+    confirm(giver, chain, now + 1)
+    expect(chain.completedAt).toBe(now + 1)
+    expect(view(chain, now + 1)).toMatchObject({ status: 'complete', event: { type: 'completed', name: 'Juniper' } })
     expect(view(chain, now, giver).you?.incoming).toBeUndefined()
     expect(() => send(host)).toThrow('Claim the next spot')
   })
@@ -153,7 +155,7 @@ describe('Gift Chain rules', () => {
   })
 })
 
-it('records ordered seat-only events and tolerates pre-history chains', () => {
+it('records ordered replay events and tolerates pre-history chains', () => {
   delete chain.history
   expect(view(chain, now).history).toBeUndefined()
   const slotId = claim()
@@ -164,12 +166,12 @@ it('records ordered seat-only events and tolerates pre-history chains', () => {
   send(host, chain, now + 5)
   confirm(giver, chain, now + 6)
   expect(view(chain, now + 6).history).toEqual([
-    { type: 'claim', at: now, from: 1, to: 0 },
-    { type: 'sent', at: now + 1, from: 1, to: 0 },
-    { type: 'confirmed', at: now + 2, from: 1, to: 0 },
-    { type: 'wish', at: now + 3, from: 1, to: 0 },
-    { type: 'sent', at: now + 5, from: 0, to: 1 },
-    { type: 'confirmed', at: now + 6, from: 0, to: 1 },
+    { type: 'claim', at: now, from: 1, to: 0, fromName: 'Juniper' },
+    { type: 'sent', at: now + 1, from: 1, to: 0, fromName: 'Juniper' },
+    { type: 'confirmed', at: now + 2, from: 1, to: 0, fromName: 'Juniper' },
+    { type: 'wish', at: now + 3, from: 1, to: 0, fromName: 'Juniper' },
+    { type: 'sent', at: now + 5, from: 0, to: 1, fromName: 'Host' },
+    { type: 'confirmed', at: now + 6, from: 0, to: 1, fromName: 'Host' },
   ])
   delete chain.history
   expect(view(chain, now + 6)).toMatchObject({ status: 'complete', history: undefined })
@@ -185,4 +187,19 @@ it('lets a linked demo participant complete the demo and replay its recorded gif
   expect(view(demo, now + 3002).status).toBe('closed')
   settle(demo, now + 6002)
   expect(view(demo, now + 6002).history?.map((event) => event.type)).toEqual(['claim', 'sent', 'confirmed', 'wish', 'sent', 'confirmed'])
+})
+
+it('keeps each historical giver when a released seat is claimed again', () => {
+  const slotId = claim()
+  transition(chain, { type: 'release', slotId }, giver, now)
+  transition(chain, { type: 'claim', name: 'Rowan', linkId: chain.links[0].id }, visitor, now)
+  send(visitor)
+  confirm()
+  transition(chain, { type: 'wish', wish, slotId: view(chain, now, visitor).you!.slotId }, visitor, now)
+  transition(chain, { type: 'close' }, host, now)
+  send(host)
+  confirm(visitor)
+  expect(view(chain, now).history?.map(({ from, fromName }) => [from, fromName])).toEqual([
+    [1, 'Juniper'], [1, 'Rowan'], [1, 'Rowan'], [1, 'Rowan'], [1, 'Rowan'], [0, 'Host'], [0, 'Host'],
+  ])
 })

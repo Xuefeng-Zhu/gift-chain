@@ -90,7 +90,7 @@ export function createApp(store: ChainStore, shell?: URL) {
     if (transit) {
       broadcast(room, {
         type: 'transit', event: transit, version: chain.version,
-        fromName: chain.links[transit.from]?.name ?? chain.pending?.giver.name ?? 'A giver',
+        fromName: transit.fromName ?? chain.links[transit.from]?.name ?? 'A giver',
         toName: chain.links[transit.to].name,
       })
     }
@@ -119,7 +119,7 @@ export function createApp(store: ChainStore, shell?: URL) {
   }
 
   async function image(chain: Chain, variant: ImageVariant) {
-    const key = `${chain.id}/${chain.version}/${variant}`
+    const key = `${chain.id}/${chain.version}/papercut-v2/${variant}`
     const existing = rendering.get(key)
     if (existing) return existing
     const work = (async () => {

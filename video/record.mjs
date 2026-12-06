@@ -1,9 +1,7 @@
-// Start the existing local server and Vite with matching GIFT_CHAIN_PORT values.
-// Run with DEMO_URL pointing at Vite (default http://127.0.0.1:5173).
-// Install Playwright locally with npm install --prefix video/.recording playwright,
-// or set PLAYWRIGHT_MODULE to an installed Playwright module. Set
-// CHROMIUM_EXECUTABLE if using an existing Chromium binary.
-// To re-export an existing take, pass its video/.recording/take-* directory.
+// Build the app, then start Netlify Dev with --offline (default port 8888).
+// Install Playwright with npm install --prefix video/.recording playwright,
+// or set PLAYWRIGHT_MODULE. Set CHROMIUM_EXECUTABLE to use an existing browser.
+// Pass a video/.recording/take-* directory to re-export that take.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -13,37 +11,67 @@ import { fileURLToPath } from 'node:url'
 const output = fileURLToPath(new URL('.', import.meta.url))
 const scratch = join(output, '.recording')
 const require = createRequire(import.meta.url)
-process.env.LD_LIBRARY_PATH = ['/workspace/tools/chromelibs', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')
+process.env.LD_LIBRARY_PATH = ['/workspace/tools/chromelibs', '/workspace/tools/chromelibs/usr/lib/aarch64-linux-gnu', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')
 
-const baseURL = process.env.DEMO_URL ?? 'http://127.0.0.1:5173'
+const baseURL = process.env.DEMO_URL ?? 'http://localhost:8888'
 const size = { width: 1440, height: 900 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const recordedClips = []
 const contexts = []
 const positions = new WeakMap()
+let sync
 const now = () => performance.now() / 1000
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const waitText = (page, text) => page.getByText(text, { exact: true }).waitFor()
 const top = (page) => page.evaluate(() => window.scrollTo(0, 0))
 
-async function open(browser, url, recorded = true) {
+async function open(browser, url, recorded = true, split = false) {
   const context = await browser.newContext({
     viewport: size,
+    timezoneId: 'America/Los_Angeles',
     permissions: ['clipboard-read', 'clipboard-write'],
     recordVideo: recorded ? { dir: run, size } : undefined,
   })
   contexts.push(context)
-  await context.addInitScript(() => {
+  await context.addInitScript((splitView) => {
     window.addEventListener('DOMContentLoaded', () => {
+      if (splitView) document.body.classList.add('demo-split', 'demo-focus')
       const cursor = document.createElement('div')
       cursor.style.cssText = 'position:fixed;z-index:99999;pointer-events:none;left:0;top:0;width:13px;height:13px;border-radius:50%;background:#b82237;border:2px solid #fff9ef;box-shadow:0 1px 4px #60222d70;opacity:0'
       document.body.append(cursor)
+      const style = document.createElement('style')
+      style.textContent = `
+        .copy-field { position: relative }
+        .copy-field input { color: transparent }
+        .copy-field input::selection { color: transparent; background: transparent }
+        .copy-field::after { content: 'invitation link'; position: absolute; left: 12px;
+          top: 50%; transform: translateY(-50%); pointer-events: none; color: #9b2634 }
+
+        .demo-focus header, .demo-focus .chain-page > .back-link { display: none }
+        .demo-focus .chain-page { padding-top: 52px }
+        .demo-focus .chain-heading { margin-bottom: 12px }
+        .demo-focus .chain-heading h1 { font-size: 44px }
+        .demo-focus .chain-grid { gap: 12px }
+        .demo-focus .chain-ring .ring { width: 422px }
+        .demo-focus .ring-panel { gap: 4px }
+        .demo-focus .ring-community { margin-top: 4px; padding-top: 4px }
+        .demo-focus .ring-status { margin: 0 0 4px }
+        .demo-split .links-panel, .demo-split .chain-column > :not(.wish-panel),
+        .demo-split footer, .demo-split .toast-region { display: none }
+        .demo-split .chain-page { zoom: .88 }
+        .demo-split .wish-panel { padding-block: 8px }
+        .demo-split .wish-quote { margin-top: 7px }
+        .demo-split .action-area, .demo-split .panel-form { gap: 6px }
+        .demo-split .action-area { margin-top: 8px }
+        .demo-split .panel-form textarea { min-height: 0; height: 65px }
+      `
+      document.head.append(style)
       window.addEventListener('mousemove', ({ clientX, clientY }) => {
         cursor.style.opacity = '1'
         cursor.style.transform = `translate(${clientX - 6}px,${clientY - 6}px)`
       })
     })
-  })
+  }, split)
   const start = now()
   const page = await context.newPage()
   page.setDefaultTimeout(7000)
@@ -87,9 +115,53 @@ async function scroll(page, destination) {
   }), destination)
 }
 
-function cut(track, start, caption) {
+function cut(track, start, caption, secondTrack, sample) {
   console.log(caption)
-  recordedClips.push({ track, start: start - track.start, length: now() - start, caption })
+  recordedClips.push({ track, secondTrack, start, length: now() - start, caption, sample: sample === undefined ? undefined : sample - start })
+}
+
+async function markSync(tracks) {
+  const start = now()
+  await Promise.all(tracks.map(({ page }) => page.evaluate(() => {
+    const marker = document.createElement('div')
+    marker.style.cssText = 'position:fixed;z-index:100001;top:0;left:0;width:16px;height:16px;background:#00ff00'
+    document.body.append(marker)
+    setTimeout(() => marker.remove(), 510)
+  })))
+  await sleep(650)
+  sync = { start, tracks }
+}
+
+async function alignSplit() {
+  if (!sync) return new Map()
+  return new Map(await Promise.all(sync.tracks.map(async (track) => {
+    const frames = execFileSync('ffmpeg', [
+      '-v', 'error', '-i', await track.video.path(),
+      '-vf', 'fps=30:start_time=0,crop=16:16:0:0,scale=1:1,format=rgb24',
+      '-f', 'rawvideo', '-threads', '1', '-',
+    ])
+    for (let offset = 0; offset < frames.length; offset += 3) {
+      if (frames[offset] < 30 && frames[offset + 1] > 200 && frames[offset + 2] < 30) {
+        return [track, offset / 90 - (sync.start - track.start)]
+      }
+    }
+    throw new Error('Could not align the split-screen recording.')
+  })))
+}
+
+async function showKeepsake(page, download) {
+  const file = await readFile(await download.path())
+  await page.evaluate(async (data) => {
+    const preview = document.createElement('div')
+    preview.style.cssText = 'position:fixed;inset:0;z-index:100000;background:#f6f3ec;display:grid;place-items:center'
+    const image = new Image()
+    image.alt = 'Downloaded gift chain keepsake'
+    image.style.cssText = 'width:100%;height:100vh;object-fit:contain'
+    image.src = `data:image/png;base64,${data}`
+    await image.decode()
+    preview.append(image)
+    document.body.append(preview)
+  }, file.toString('base64'))
 }
 
 async function addGuest(browser, url, recipient, name, gift, wish) {
@@ -118,20 +190,17 @@ async function record() {
     await waitText(host, 'Live demo')
     await move(host, 104, 110)
     let scene = now()
-    await sleep(2700)
-    await scroll(host, 660)
-    await sleep(3100)
-    await scroll(host, 0)
+    await sleep(4200)
     await click(host.locator('nav').getByRole('link', { name: 'Start a chain' }))
     cut(hostTrack, scene, 'gift chain · you gift before you wish')
 
     scene = now()
     await type(host.locator('[name=title]'), 'Zhu family exchange')
-    await type(host.locator('[name=name]'), 'June')
+    await type(host.locator('[name=name]'), 'Juniper')
     await type(host.locator('[name=wish]'), 'A recipe for cozy cocoa.')
     await click(host.getByRole('radio', { name: 'Digital', exact: true }))
     await click(button(host, '$25'))
-    await sleep(750)
+    await sleep(850)
     await click(button(host, 'Open my chain'))
     await waitText(host, '1 watching')
     await click(button(host, 'Copy public share link'))
@@ -140,90 +209,123 @@ async function record() {
     if (share !== await host.getByLabel('Public share link', { exact: true }).inputValue()) {
       throw new Error('The copied share link did not match the public link.')
     }
-    await sleep(1700)
-    await top(host)
+    await sleep(2100)
+    await scroll(host, 100)
+    await sleep(950)
     cut(hostTrack, scene, 'one link. no accounts.')
 
     let hostNavigations = 0
     host.on('framenavigated', (frame) => { if (frame === host.mainFrame()) hostNavigations++ })
-    scene = now()
-    await sleep(1300)
-    const friendTrack = await open(browser, share)
+    await host.evaluate(() => document.body.classList.add('demo-split', 'demo-focus'))
+    await top(host)
+    const friendTrack = await open(browser, share, true, true)
     const friend = friendTrack.page
     await waitText(host, '2 watching')
-    await sleep(2200)
-    cut(hostTrack, scene, 'netlify server keeps the ring live · host view')
-
+    await waitText(friend, '2 watching')
+    await markSync([hostTrack, friendTrack])
     scene = now()
-    await type(friend.locator('[name=name]'), 'Maya')
-    const claim = now() - 0.4
+    await sleep(2100)
+    await type(friend.locator('[name=name]'), 'Rowan')
     await click(button(friend, 'Claim the next spot'))
     await waitText(host, 'Spot on hold')
-    await host.waitForFunction(() => document.querySelector('svg.ring desc')?.textContent.includes('Wish slot: wish locked'))
-    await sleep(1100)
-    cut(friendTrack, scene, 'maya claims the next spot')
-
-    await sleep(2400)
-    cut(hostTrack, claim, 'the host sees the claim live')
+    await host.waitForFunction(() => {
+      const presence = document.querySelector('.presence-row')?.textContent ?? ''
+      return presence.includes('Juniper') && presence.includes('Rowan')
+    })
+    await sleep(850)
+    await click(button(friend, 'Send snowflake reaction'))
+    await host.locator('[data-reaction="snowflake"]').waitFor()
+    const reactionSample = now() + .5
+    await sleep(2350)
+    cut(hostTrack, scene, 'netlify server keeps everyone in the same moment', friendTrack, reactionSample)
 
     scene = now()
-    await click(friend.getByLabel('Gift type'))
-    await friend.getByLabel('Gift type').press('End')
-    await friend.getByLabel('Gift type').press('Enter')
-    await type(friend.locator('[name=message]'), 'Sent you my cinnamon cocoa recipe!')
+    await type(friend.locator('[name=message]'), 'My cinnamon cocoa recipe is on its way!')
+    await sleep(620)
     await click(button(friend, 'Send gift'))
-    await waitText(friend, 'Waiting for June to confirm.')
-    await scroll(friend, 0)
-    await sleep(600)
-    cut(friendTrack, scene, 'maya sends june a gift')
+    await Promise.all([host, friend].map(async (page) => {
+      await page.waitForFunction(() => {
+        const envelope = document.querySelector('[data-transit]')
+        const motion = envelope?.querySelector('animateMotion')
+        if (!motion) return false
+        const elapsed = motion.getCurrentTime() - motion.getStartTime()
+        const position = envelope.parentElement.getCTM().inverse().multiply(envelope.getCTM())
+        return elapsed > .15 && elapsed < 1.25 && Math.abs(position.e) < 60
+      })
+      const ring = await page.locator('svg.ring').boundingBox()
+      if (!ring || ring.y < 0 || ring.y + ring.height > size.height) throw new Error('The gift flight was cropped.')
+    }))
+    const giftSample = now() + .75
+    await waitText(friend, 'Waiting for Juniper to confirm.')
+    await sleep(2450)
+    cut(hostTrack, scene, 'gifts travel live', friendTrack, giftSample)
 
     scene = now()
-    await waitText(host, 'Gift from Maya')
-    await sleep(1900)
-    const unlock = now() - 0.35
+    await waitText(host, 'Gift from Rowan')
+    await sleep(900)
     await click(button(host, 'Confirm receipt'))
     await friend.locator('.wish-unfolding').waitFor()
-    cut(hostTrack, scene, 'june confirms receipt')
-
-    await sleep(1800)
+    await sleep(1500)
     await type(friend.locator('[name=wish]'), 'A snowy-day playlist.')
     await click(button(friend, 'Post my wish'))
-    await waitText(host, 'From Maya')
-    await sleep(1000)
-    cut(friendTrack, unlock, 'unlock your wish by gifting')
+    await waitText(host, 'From Rowan')
+    await sleep(1500)
+    cut(hostTrack, scene, 'unlock your wish by gifting', friendTrack)
 
+    await Promise.all([host, friend].map((page) =>
+      page.evaluate(() => document.body.classList.remove('demo-split', 'demo-focus'))))
     scene = now()
-    await sleep(500)
+    await top(host)
+    await sleep(850)
     const leo = await addGuest(browser, share, friend, 'Leo', 'I sent you a little winter mix.', 'A winter haiku.')
-    await sleep(500)
+    await sleep(900)
     const priya = await addGuest(browser, share, leo.page, 'Priya', 'Snow falls, the kettle sings.', 'A photo of the first snowfall.')
-    await sleep(500)
+    await sleep(900)
     const sam = await addGuest(browser, share, priya.page, 'Sam', 'I sent a photo from our snowy walk.', 'A quick ginger cookie recipe.')
     await waitText(host, 'From Sam')
-    await sleep(900)
-    cut(hostTrack, scene, 'the next three gifts grow the ring')
+    await sleep(1700)
+    cut(hostTrack, scene, 'three more wishes grow the ring')
 
     scene = now()
     await click(button(host, 'Close chain'))
-    await sleep(900)
+    await sleep(850)
     await click(button(host, 'Close chain'))
     await waitText(host, 'Final wish')
     await type(host.locator('[name=message]'), 'Sent my favorite ginger cookie recipe!')
     await click(button(host, 'Send closing gift'))
     await waitText(host, 'Waiting for Sam to confirm.')
     await top(host)
-    await sleep(1000)
-    cut(hostTrack, scene, 'june sends the final gift to sam')
+    await sleep(850)
+    cut(hostTrack, scene, 'one last gift from juniper to sam')
 
+    await host.evaluate(() => document.body.classList.add('demo-focus'))
+    await top(host)
     scene = now()
     await button(sam.page, 'Confirm receipt').click()
     await waitText(host, 'Full circle!')
     await host.getByRole('img', { name: 'Completed gift ring, 5 participants' }).waitFor()
     if (hostNavigations !== 0) throw new Error('The host view navigated during the live sequence.')
-    await sleep(750)
-    await scroll(host, 160)
-    await sleep(3300)
+    await sleep(5350)
     cut(hostTrack, scene, 'the ring closes')
+
+    scene = now()
+    await click(button(host, 'Replay the ring'))
+    await waitText(host, 'Rowan sent a gift to Juniper.')
+    await host.waitForFunction(() =>
+      document.querySelector('svg.ring desc')?.textContent.includes('Rowan: current wish'))
+    await host.locator('svg.ring g').filter({ has: host.locator('title', { hasText: 'Rowan · current wish' }) })
+      .locator('.motif-paper').waitFor()
+    await waitText(host, 'Leo sent a gift to Rowan.')
+    await sleep(2700)
+    await click(button(host, 'Skip replay'))
+    cut(hostTrack, scene, 'replay how the gifts went around')
+
+    scene = now()
+    const download = host.waitForEvent('download')
+    await click(host.getByRole('link', { name: 'Download keepsake' }))
+    await showKeepsake(host, await download)
+    await sleep(3150)
+    cut(hostTrack, scene, 'a keepsake, rendered on netlify server')
   } finally {
     try {
       await Promise.all(contexts.map((context) => context.close()))
@@ -231,8 +333,12 @@ async function record() {
       await browser.close()
     }
   }
-  return Promise.all(recordedClips.map(async ({ track, ...clip }) => ({
-    ...clip, video: await track.video.path(),
+  const alignment = await alignSplit()
+  return Promise.all(recordedClips.map(async ({ track, secondTrack, start, ...clip }) => ({
+    ...clip, start: start - track.start + (secondTrack ? alignment.get(track) : 0), video: await track.video.path(),
+    second: secondTrack && {
+      start: start - secondTrack.start + alignment.get(secondTrack), video: await secondTrack.video.path(),
+    },
   })))
 }
 
@@ -245,8 +351,8 @@ const manifest = join(run, 'cuts.json')
 const clips = existingTake ? JSON.parse(await readFile(manifest, 'utf8')) : await record()
 if (!existingTake) await writeFile(manifest, JSON.stringify(clips, null, 2))
 const segments = []
-const sampleClips = [0, 1, 2, 7, 10]
-const samplePoints = [1.2, clips[1].length - 1.25, clips[2].length - 0.6, 1.6, 3]
+const sampleClips = [0, 2, 3, 7, 8, 9]
+const samplePoints = [1.2, .83, .78, .8, .46, .75]
 const samples = []
 let elapsed = 0
 for (const [index, clip] of clips.entries()) {
@@ -272,15 +378,28 @@ for (const [index, clip] of clips.entries()) {
   filters.push('setpts=N/(30*TB)')
   const overlay = [
     'fontsize=23', 'fontcolor=0xa62a3c', 'box=1', 'boxcolor=0xfffbf3',
-    'boxborderw=11|18', index === 0 ? 'x=530:y=88' : 'x=42:y=841', 'expansion=none',
+    'boxborderw=11|18', index === 0 ? 'x=530:y=88' : 'x=42:y=851', 'expansion=none',
   ].join(':')
-  filters.push(`drawtext=fontfile=${font}:textfile=${caption}:${overlay}`)
+  const captionFilter = `drawtext=fontfile=${font}:textfile=${caption}:${overlay}`
+  let filterArgs = ['-vf', [...filters, captionFilter].join(',')]
+  if (clip.second) {
+    source.push('-ss', clip.second.start.toFixed(3), '-i', clip.second.video)
+    const crop = [...filters, 'crop=720:900:360:0'].join(',')
+    filterArgs = ['-filter_complex', [
+      `[0:v]${crop}[host];[1:v]${crop}[friend];[host][friend]hstack=shortest=1`,
+      'drawbox=x=718:y=0:w=4:h=900:color=0xa62a3c@0.35:t=fill',
+      'scale=1344:840,pad=1440:900:48:0:color=0xf6f3ec',
+      ...['host · juniper', 'friend · rowan'].map((label, i) =>
+        `drawtext=fontfile=${font}:text='${label}':fontsize=21:fontcolor=0xa62a3c:box=1:boxcolor=0xfffbf3:boxborderw=9:x=${65 + i * 672}:y=26`),
+      captionFilter,
+    ].join(',')]
+  }
   ffmpeg([
-    ...source, '-an', '-filter_threads', '2', '-vf', filters.join(','),
+    ...source, '-an', '-filter_threads', '2', '-filter_complex_threads', '2', ...filterArgs,
     '-r', '30', '-fps_mode', 'cfr', '-c:v', 'libx264', '-threads', '3', '-preset', 'fast', '-crf', '20', '-pix_fmt', 'yuv420p', segment,
   ])
   const sample = sampleClips.indexOf(index)
-  if (sample !== -1) samples.push(elapsed + samplePoints[sample])
+  if (sample !== -1) samples.push(elapsed + (index === 0 ? 1.2 : clip.sample ?? clip.length * samplePoints[sample]))
   segments.push(segment)
   const duration = execFileSync('ffprobe', [
     '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', segment,
@@ -290,7 +409,7 @@ for (const [index, clip] of clips.entries()) {
 
 const list = join(run, 'concat.txt')
 await writeFile(list, segments.map((segment) => `file '${segment}'`).join('\n'))
-const movie = join(output, 'gift-chain-demo.mp4')
+const movie = join(output, 'gift-chain-demo-v2.mp4')
 ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', movie])
 const frames = samples.map((time, index) => {
   const frame = join(run, `review-${index}.png`)
@@ -299,7 +418,7 @@ const frames = samples.map((time, index) => {
 })
 ffmpeg([
   ...frames.flatMap((frame) => ['-i', frame]),
-  '-filter_complex', 'xstack=inputs=5:layout=0_0|w0_0|w0+w1_0|0_h0|w0_h0:fill=0xf7eee1',
-  '-frames:v', '1', '-threads', '1', join(output, 'contact.png'),
+  '-filter_complex', 'xstack=inputs=6:layout=0_0|w0_0|w0+w1_0|0_h0|w0_h0|w0+w1_h0:fill=0xf7eee1',
+  '-frames:v', '1', '-threads', '1', join(output, 'contact-v2.png'),
 ])
 console.log(`Exported ${elapsed.toFixed(1)} seconds to ${movie}`)

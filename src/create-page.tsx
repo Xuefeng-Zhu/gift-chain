@@ -25,6 +25,7 @@ export function CreatePage() {
       const input: CreateInput = {
         title: String(values.get('title')), name: String(values.get('name')), wish: String(values.get('wish')),
         ceiling: Math.round(Number(ceiling) * 100), format,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         deadline: deadline ? new Date(deadline).toISOString() : undefined,
       }
       const chain = await api('/api/chains', key.current, input)

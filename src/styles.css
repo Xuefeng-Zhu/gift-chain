@@ -88,9 +88,10 @@ h3 { font-size: 1.15rem; }
 .wreath-link { fill: none; stroke: var(--red); stroke-width: 3; }
 .medallion-edge { fill: var(--paper); stroke: var(--red); stroke-width: .85; }
 .medallion-solid, .medallion-shadow { fill: var(--red); }
-.medallion-outline, .medallion-waiting { stroke: var(--red); stroke-width: 1; }
+.medallion-outline { stroke: var(--red); stroke-width: 1; }
 .medallion-outline { fill: none; }
-.medallion-waiting { fill: var(--paper); }
+.medallion-placeholder { fill: var(--paper); stroke: var(--red); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.placeholder-plus { fill: none; stroke-width: 2; stroke-linecap: round; stroke-dasharray: none; }
 .motif { color: var(--red); fill: currentColor; }
 .motif-paper { color: var(--paper); }
 .medallion-tab { fill: var(--paper); }

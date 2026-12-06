@@ -101,7 +101,7 @@ it('serves HTTP and WebSocket clients, protects private gifts, and rehydrates af
   await expect.poll(() => last(watcher.messages)?.chain.spot).toBe('sent')
   for (const viewer of [watcher, recipient]) {
     await expect.poll(() => viewer.messages.find((message) => message.type === 'transit')).toMatchObject({
-      fromName: 'Giver', toName: 'Host', event: { type: 'sent', from: 1, to: 0 },
+      fromName: 'Giver', toName: 'Host', event: { type: 'sent', from: 1, to: 0, fromName: 'Giver' },
     })
   }
   const late = await watch(app.origin, path)
@@ -197,7 +197,7 @@ it('renders and caches both image variants and injects escaped social metadata',
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, height])
     const second = await request(app.origin, apiPath + '/' + name)
     expect(Buffer.from(await second.arrayBuffer())).toEqual(png)
-    expect(write).toHaveBeenCalledWith(`${chain.id}/2/${name}`, png)
+    expect(write).toHaveBeenCalledWith(`${chain.id}/2/papercut-v2/${name}`, png)
     expect(read.mock.calls.filter(([key]) => key.endsWith(name))).toHaveLength(2)
   }
   expect(write).toHaveBeenCalledTimes(2)

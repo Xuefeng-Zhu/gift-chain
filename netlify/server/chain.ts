@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { formats, giftKinds } from '../../src/protocol.ts'
 import type { ChainEvent, ChainView, Format, Gift, PublicLink, RingEvent, Status } from '../../src/protocol.ts'
 
+export const DEFAULT_TIME_ZONE = 'America/Los_Angeles'
 export const HOLD_MS = 30 * 60_000
 const DEMO_CONFIRM_MS = 3_000
 const MAX_LINKS = 100
@@ -32,6 +33,7 @@ export type Chain = {
   event?: ChainEvent
   version: number
   history?: RingEvent[]
+  timeZone?: string
   completedAt?: number
 }
 
@@ -87,6 +89,18 @@ function deadline(value: unknown, now: number) {
   return input
 }
 
+function timeZone(input: unknown): string {
+  if (input === undefined) return DEFAULT_TIME_ZONE
+  if (typeof input === 'string' && /^[A-Za-z][A-Za-z0-9_+/-]{0,99}$/.test(input)) {
+    try {
+      return new Intl.DateTimeFormat('en', { timeZone: input }).resolvedOptions().timeZone
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error
+    }
+  }
+  throw new RuleError('Choose a valid IANA time zone.')
+}
+
 export function newChain(body: unknown, secret: string, now: number): Chain {
   const input = record(body)
   return {
@@ -95,6 +109,7 @@ export function newChain(body: unknown, secret: string, now: number): Chain {
     ceiling: amount(input.ceiling, 1_000_000),
     format: choice(input.format, formats, 'gift format'),
     deadline: deadline(input.deadline, now),
+    timeZone: timeZone(input.timeZone),
     status: 'open',
     links: [{
       id: randomUUID(), secret, name: shortText(input.name, 'Display name', 32),
@@ -145,7 +160,9 @@ function log(chain: Chain, type: RingEvent['type'], now: number, sender: string,
     return index === -1 ? chain.links.length : index
   }
   const history = chain.history ??= []
-  history.push({ type, at: now, from: seat(sender), to: seat(recipient) })
+  const from = seat(sender)
+  const fromName = chain.links[from]?.name ?? chain.pending?.giver.name
+  history.push({ type, at: now, from, to: seat(recipient), fromName })
   // Bound retries from holds, rejections, and abandoned spots.
   if (history.length > 800) history.shift()
 }

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { initWasm, Resvg } from '@resvg/resvg-wasm'
 import { polar, scallopedEdge } from '../../src/papercut.ts'
 import { escapeMarkup, publicArtworkText } from '../../src/social.ts'
+import { DEFAULT_TIME_ZONE } from './chain.ts'
 import type { Chain } from './chain.ts'
 
 export type ImageVariant = 'keepsake.png' | 'og.png'
@@ -88,20 +89,66 @@ function wishes(chain: Chain, top: number, height: number, x: number, width: num
   }).join('')
 }
 
+function posterWishes(chain: Chain) {
+  const count = chain.links.length
+  if (count > 12) return wishes(chain, 986, 340, 91, 1018, 2)
+
+  const columns = count > 10 ? 3 : Math.min(2, count)
+  const rows = Math.ceil(count / columns)
+  const pitch = Math.min(132, 344 / rows)
+  const cell = 1018 / columns
+  const nameSize = count <= 5 ? 32 : 25
+  const wishSize = count <= 5 ? 23 : 19
+  const limit = Math.floor((cell - 48) / (wishSize * .64))
+
+  return chain.links.map((person, index) => {
+    const row = Math.floor(index / columns)
+    const inRow = Math.min(columns, count - row * columns)
+    const x = 600 + (index % columns - (inRow - 1) / 2) * cell
+    const y = (count <= 5 ? 1157 : 1144) + (row - (rows - 1) / 2) * pitch - 12
+    const wish = compact(person.wish)
+    const first = [...wish].slice(0, limit).join('')
+    const split = first.lastIndexOf(' ')
+    const line = [...wish].length > limit && split >= limit / 2 ? first.slice(0, split) : first
+    const rest = wish.slice(line.length).trim()
+    const panelWidth = cell - 42
+    const panelHeight = Math.min(111, pitch - 4)
+    const panel = count <= 5 ? `<rect x="${x - panelWidth / 2}" y="${y - 40}" width="${panelWidth}" height="${panelHeight}"
+      rx="14" fill="#fffbf3" stroke="${red}" stroke-opacity=".23"/>` : ''
+    const name = count > 10 ? `${index + 1}. ${person.name}` : person.name
+    return panel + text(snippet(name, Math.floor((cell - 32) / (nameSize * .64))), x, y, nameSize, red) +
+      text(line, x, y + wishSize * 1.37, wishSize) +
+      (rest ? text(snippet(rest, limit), x, y + wishSize * 2.54, wishSize) : '')
+  }).join('')
+}
+
+function paperTrim(y: number) {
+  return `<g opacity=".32"><path d="M84 ${y}H470M730 ${y}H1116" stroke="${red}"/>
+    ${Array.from({ length: 5 }, (_, i) => seal(504 + i * 48, y, .18, i, false)).join('')}</g>`
+}
+
+export function artworkDate(chain: Chain) {
+  const date = chain.completedAt ?? chain.history?.at(-1)?.at
+  return date === undefined ? 'date unrecorded' : new Intl.DateTimeFormat('en-GB', {
+    dateStyle: 'long', timeZone: chain.timeZone ?? DEFAULT_TIME_ZONE,
+  }).format(date)
+}
+
 function artwork(chain?: Chain, variant: ImageVariant = 'og.png') {
   const poster = variant === 'keepsake.png'
   const height = poster ? 1500 : 630
-  const date = chain?.completedAt ?? chain?.history?.at(-1)?.at
-  const mark = date !== undefined ? `gift chain  ·  ${new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' }).format(date)}` : chain ? 'gift chain  ·  date unrecorded' : 'gift chain'
+  const mark = chain ? `gift chain  ·  ${artworkDate(chain)}` : 'gift chain'
+  const radius = chain && chain.links.length <= 5 ? 284 : 260
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${height}" font-family="Jost">
   <rect width="1200" height="${height}" fill="${paper}"/>
   <rect x="24" y="24" width="1152" height="${height - 48}" rx="22" fill="none" stroke="${red}" stroke-width="2"/>
   ${poster && chain ? [
     title(chain.title, 600, 147, 70, 1030),
-    text(`hosted by ${chain.links[0].name}`, 600, 224, 29),
-    wreath(chain, 600, 570, 248), text('full circle', 600, 588, 51, red),
-    '<path d="M84 941H1116M84 1383H1116" stroke="#c8202f" opacity=".32"/>',
-    wishes(chain, 977, 375, 91, 1018, 2), text(mark, 600, 1442, 25, red),
+    text(`hosted by ${chain.links[0].name}`, 600, 208, 29),
+    wreath(chain, 600, 568, radius),
+    chain.links.length <= 5 ? '<circle cx="600" cy="568" r="195" fill="none" stroke="#c8202f" stroke-dasharray="2 7" opacity=".22"/>' : '',
+    text('full circle', 600, 586, 51, red),
+    paperTrim(975), posterWishes(chain), paperTrim(1350), text(mark, 600, 1426, 25, red),
   ].join('') : chain ? [
     wreath(chain, 282, 312, 177), text('full circle', 282, 326, 34, red),
     title(chain.title, 846, 107, 40, 570), text(`hosted by ${chain.links[0].name}`, 846, 159, 23),

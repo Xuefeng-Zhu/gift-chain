@@ -33,7 +33,6 @@ export function RingExperience({ chain, connected, watching, names, transit, rea
   const open = chain.status === 'open'
   const liveFlight: Flight | undefined = transit && { event: transit.event, id: transit.version, duration: 1600 }
   let links = chain.links
-  let replayOpen = false
   let label = ''
   if (event) {
     const joined = event.from === 0 ? Math.max(event.to + 1, ...history.slice(0, step).map((item) => item.to + 1))
@@ -42,8 +41,10 @@ export function RingExperience({ chain, connected, watching, names, transit, rea
       ...link, state: index === event.to && (event.type === 'claim' || event.type === 'sent') ? 'current'
         : index === event.from && event.type === 'wish' ? 'current' : 'confirmed',
     }))
-    replayOpen = event.from > 0 && event.type !== 'wish'
-    const giver = event.from === 0 || event.type === 'wish' ? chain.links[event.from]?.name ?? 'A giver' : 'The next giver'
+    const giver = event.fromName ?? chain.links[event.from]?.name ?? 'A giver'
+    if (event.from === joined) {
+      links.push({ id: `replay-giver-${event.from}`, name: giver, state: 'current' })
+    }
     const recipient = chain.links[event.to]?.name ?? 'the recipient'
     label = {
       claim: `${giver} claimed the next spot.`,
@@ -60,13 +61,13 @@ export function RingExperience({ chain, connected, watching, names, transit, rea
       <span className="ring-badge"><i className={connected ? 'dot dot-live' : 'dot'} /> {connected ? 'Live on Netlify Server' : 'Connecting to live updates'}</span>
       {connected && <span className="ring-meta">{watching} watching</span>}
     </div>
-    <Ring links={links} open={event ? replayOpen : open} complete={event ? event.from === 0 : complete}
+    <Ring links={links} open={!event && open} complete={event ? event.from === 0 : complete}
       celebrate={!event && celebrate} flight={flight} reactions={reactions}
       replaySeat={event?.type === 'wish' ? event.from : event?.type === 'confirmed' ? event.to : undefined}
       unfold={event?.type === 'wish' ? event.from : undefined}
       spot={event ? 'locked'
         : chain.spot === 'available' ? 'available' : chain.spot === 'unlocked' ? 'unlocked' : 'locked'}
-      claimant={event ? 'Next giver' : chain.you?.slotId ? chain.you.name : undefined} />
+      claimant={!event && chain.you?.slotId ? chain.you.name : undefined} />
     <div className="ring-panel-bottom">
       <span><i className="legend-dot legend-confirmed" /> Confirmed</span>
       {!complete && <span><i className="legend-dot legend-current" /> Current wish</span>}

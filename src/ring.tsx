@@ -21,6 +21,11 @@ const motifs = [
 
 export type Flight = { event: RingEvent; id: string | number; duration: number }
 
+// Live gifts mount after the SVG timeline starts. Begin each flight on mount.
+function startMotion(motion: SVGElement | null) {
+  if (motion instanceof SVGAnimationElement) motion.beginElement()
+}
+
 type SpotState = 'available' | 'locked' | 'unlocked'
 
 export function Ring({ links, complete = false, open = true, spot = 'available', claimant, celebrate = false, flight, reactions = [], replaySeat, unfold }: {
@@ -74,7 +79,8 @@ export function Ring({ links, complete = false, open = true, spot = 'available',
     {nodes.map((node, index) => {
       const { x, y } = positions[index]
       const lifted = node.state === 'current' || node.state === 'unlocked'
-      const solid = lifted || node.state === 'confirmed' || node.state === 'locked'
+      const empty = node.state === 'available' || node.state === 'locked'
+      const solid = !empty
       const letters = [...node.name]
       const label = letters.length > 13 ? `${letters.slice(0, 12).join('')}…` : node.name
       const tabWidth = Math.max(34, [...label].length * 6 + 12)
@@ -85,14 +91,17 @@ export function Ring({ links, complete = false, open = true, spot = 'available',
         <g key={motionPath && index === to ? flight?.id : undefined}
           className={motionPath && index === to ? 'stamp-medallion' : undefined}
           style={motionPath && index === to ? { animationDelay: `${flight?.duration}ms` } : undefined}>
-          <path className="medallion-edge" d={scallopedEdge} />
-          {lifted && <circle className="medallion-outline" r="46.5" />}
-          <circle className={solid ? 'medallion-solid' : 'medallion-waiting'} r="44" />
-          <g className={solid ? 'motif motif-paper' : 'motif'}>
-            {node.state !== 'locked' && motifs[node.index % motifs.length]}
-          </g>
-          {(node.state === 'locked' || node.state === 'unlocked' || node.index === unfold) &&
-            <g className={node.state === 'unlocked' || node.index === unfold ? 'wish-fold wish-unfolding' : 'wish-fold'}>
+          {solid ? <>
+            <path className="medallion-edge" d={scallopedEdge} />
+            {lifted && <circle className="medallion-outline" r="46.5" />}
+            <circle className="medallion-solid" r="44" />
+            <g className="motif motif-paper">{motifs[node.index % motifs.length]}</g>
+          </> : <g className="medallion-placeholder">
+            <path d={scallopedEdge} />
+            <path className="placeholder-plus" d="M-10 0H10M0-10V10" />
+          </g>}
+          {(node.state === 'unlocked' || node.index === unfold) &&
+            <g className="wish-fold wish-unfolding">
               <path d="M-26-29H17L30-16V29H-26Z" />
               <path d="M17-29V-16H30M2-28V29M-17-8H-5M-17 0H-5M-17 8H-5" fill="none" />
             </g>}
@@ -102,7 +111,8 @@ export function Ring({ links, complete = false, open = true, spot = 'available',
       </g>
     })}
     {motionPath && flight && <g key={flight.id} className="transit-envelope" data-transit style={{ animationDelay: `${flight.duration}ms` }}>
-      <animateMotion dur={`${flight.duration}ms`} path={motionPath} fill="freeze" />
+      <animateMotion begin="indefinite" dur={`${flight.duration}ms`} path={motionPath} fill="freeze"
+        ref={startMotion} />
       <path d="M-24-15H24V15H-24Z" className="envelope-paper" />
       <path d="M-24-15 0 3 24-15M-24 15-6 0M24 15 6 0" className="envelope-fold" />
       <path d="M0 7C-14-2-5-9 0-4 5-9 14-2 0 7Z" className="envelope-seal" />
