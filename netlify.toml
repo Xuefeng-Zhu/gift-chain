@@ -5,17 +5,15 @@
 [build.environment]
   NODE_VERSION = "24"
 
+[server]
+  includedFiles = ["dist/index.html", "netlify/server/assets/*", "node_modules/@resvg/resvg-wasm/index_bg.wasm"]
+
 [dev]
   framework = "#static"
   publish = "dist"
   port = 8888
 
-# Hosted Netlify applies these before Netlify Server. Keep them scoped to the SPA.
-[[redirects]]
-  from = "/chain/:id"
-  to = "/index.html"
-  status = 200
-
+# Chain pages are served by Netlify Server for social previews.
 [[redirects]]
   from = "/create"
   to = "/index.html"

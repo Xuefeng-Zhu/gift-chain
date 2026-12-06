@@ -152,3 +152,37 @@ describe('Gift Chain rules', () => {
     expect(() => transition(chain, { type: 'close' }, giver, now)).toThrow('Only the host')
   })
 })
+
+it('records ordered seat-only events and tolerates pre-history chains', () => {
+  delete chain.history
+  expect(view(chain, now).history).toBeUndefined()
+  const slotId = claim()
+  send(giver, chain, now + 1)
+  confirm(host, chain, now + 2)
+  transition(chain, { type: 'wish', wish: 'A tiny paper star.', slotId }, giver, now + 3)
+  transition(chain, { type: 'close' }, host, now + 4)
+  send(host, chain, now + 5)
+  confirm(giver, chain, now + 6)
+  expect(view(chain, now + 6).history).toEqual([
+    { type: 'claim', at: now, from: 1, to: 0 },
+    { type: 'sent', at: now + 1, from: 1, to: 0 },
+    { type: 'confirmed', at: now + 2, from: 1, to: 0 },
+    { type: 'wish', at: now + 3, from: 1, to: 0 },
+    { type: 'sent', at: now + 5, from: 0, to: 1 },
+    { type: 'confirmed', at: now + 6, from: 0, to: 1 },
+  ])
+  delete chain.history
+  expect(view(chain, now + 6)).toMatchObject({ status: 'complete', history: undefined })
+})
+
+it('lets a linked demo participant complete the demo and replay its recorded gifts', () => {
+  const demo = seedDemo()
+  const slotId = claim(giver, demo)
+  send(giver, demo)
+  settle(demo, now + 3000)
+  transition(demo, { type: 'wish', wish, slotId }, giver, now + 3001)
+  transition(demo, { type: 'finish-demo' }, giver, now + 3002)
+  expect(view(demo, now + 3002).status).toBe('closed')
+  settle(demo, now + 6002)
+  expect(view(demo, now + 6002).history?.map((event) => event.type)).toEqual(['claim', 'sent', 'confirmed', 'wish', 'sent', 'confirmed'])
+})

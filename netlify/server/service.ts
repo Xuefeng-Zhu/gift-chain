@@ -1,5 +1,6 @@
 import { newChain, nextWake, RuleError, seedDemo, settle, transition } from './chain.ts'
 import type { Chain } from './chain.ts'
+import type { RingEvent } from '../../src/protocol.ts'
 import type { ChainStore } from './storage.ts'
 
 export class ChainService {
@@ -7,9 +8,9 @@ export class ChainService {
   private timers = new Map<string, { wake: number; timer: ReturnType<typeof setTimeout> }>()
   private stopped = false
   private store: ChainStore
-  private publish: (chain: Chain) => void
+  private publish: (chain: Chain, transit?: RingEvent) => void
 
-  constructor(store: ChainStore, publish: (chain: Chain) => void) {
+  constructor(store: ChainStore, publish: (chain: Chain, transit?: RingEvent) => void) {
     this.store = store
     this.publish = publish
   }
@@ -74,6 +75,7 @@ export class ChainService {
       const version = chain.version
       const now = Date.now()
       settle(chain, now)
+      const beforeAction = chain.history?.at(-1)
       let failure: RuleError | undefined
       if (action) {
         try {
@@ -86,7 +88,9 @@ export class ChainService {
       const changed = chain.version !== version
       if (changed && !await this.store.write(chain, etag)) continue
       this.schedule(chain)
-      if (changed || notify) this.publish(chain)
+      const latest = chain.history?.at(-1)
+      const transit = latest !== beforeAction && latest?.type === 'sent' ? latest : undefined
+      if (changed || notify) this.publish(chain, transit)
       if (failure) throw failure
       return chain
     }

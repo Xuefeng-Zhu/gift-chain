@@ -25,6 +25,13 @@ export type ChainEvent = {
   name: string
   version: number
 }
+export type RingEvent = {
+  type: 'claim' | 'sent' | 'confirmed' | 'wish'
+  at: number
+  from: number
+  to: number
+}
+export type Reaction = 'snowflake' | 'heart'
 export type ChainView = {
   id: string
   title: string
@@ -39,6 +46,7 @@ export type ChainView = {
   spot: 'available' | 'claimed' | 'sent' | 'unlocked' | 'unavailable'
   holdUntil?: number
   event?: ChainEvent
+  history?: RingEvent[]
   version: number
   you?: {
     name: string
@@ -52,8 +60,10 @@ export type ChainView = {
   }
 }
 export type LiveMessage =
-  | { type: 'snapshot'; chain: ChainView; watching: number }
-  | { type: 'presence'; watching: number }
+  | { type: 'snapshot'; chain: ChainView; watching: number; names: string[] }
+  | { type: 'presence'; watching: number; names: string[] }
+  | { type: 'transit'; event: RingEvent; version: number; fromName: string; toName: string }
+  | { type: 'reaction'; reaction: Reaction }
 export type CreateInput = {
   title: string
   name: string
@@ -70,6 +80,7 @@ export type Action =
   | { type: 'wish'; wish: string; slotId: string }
   | { type: 'release'; slotId: string }
   | { type: 'close' }
+  | { type: 'finish-demo' }
   | { type: 'skip'; linkId: string }
 
 export function money(cents: number) {

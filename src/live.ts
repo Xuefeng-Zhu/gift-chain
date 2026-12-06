@@ -134,7 +134,7 @@ export function useChain(id: string, preview = false) {
           setConnected(true)
           apply(message.chain)
         }
-        setWatching(message.watching)
+        if ('watching' in message) setWatching(message.watching)
       }
       live.onclose = () => {
         if (!active) return

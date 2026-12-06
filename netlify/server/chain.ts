@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { formats, giftKinds } from '../../src/protocol.ts'
-import type { ChainEvent, ChainView, Format, Gift, PublicLink, Status } from '../../src/protocol.ts'
+import type { ChainEvent, ChainView, Format, Gift, PublicLink, RingEvent, Status } from '../../src/protocol.ts'
 
 export const HOLD_MS = 30 * 60_000
 const DEMO_CONFIRM_MS = 3_000
@@ -31,6 +31,8 @@ export type Chain = {
   receipts: Delivery[]
   event?: ChainEvent
   version: number
+  history?: RingEvent[]
+  completedAt?: number
 }
 
 export class RuleError extends Error {
@@ -98,7 +100,7 @@ export function newChain(body: unknown, secret: string, now: number): Chain {
       id: randomUUID(), secret, name: shortText(input.name, 'Display name', 32),
       wish: shortText(input.wish, 'Wish', 280),
     }],
-    receipts: [],
+    receipts: [], history: [],
     version: 1,
   }
 }
@@ -124,7 +126,7 @@ export function seedDemo(): Chain {
         format: 'digital', message: 'A little something for your winter wish!',
       },
     })),
-    version: 1,
+    history: [], version: 1,
   }
 }
 
@@ -137,12 +139,25 @@ function finish(chain: Chain, event?: Omit<ChainEvent, 'version'>) {
   if (event) chain.event = { ...event, version: chain.version }
 }
 
+function log(chain: Chain, type: RingEvent['type'], now: number, sender: string, recipient: string) {
+  const seat = (id: string) => {
+    const index = chain.links.findIndex((link) => link.id === id)
+    return index === -1 ? chain.links.length : index
+  }
+  const history = chain.history ??= []
+  history.push({ type, at: now, from: seat(sender), to: seat(recipient) })
+  // Bound retries from holds, rejections, and abandoned spots.
+  if (history.length > 800) history.shift()
+}
+
 function received(chain: Chain, delivery: Delivery, now: number) {
+  log(chain, 'confirmed', now, delivery.sender, delivery.to)
   chain.receipts.push({ ...delivery, autoAt: undefined })
   if (chain.receipts.length > MAX_LINKS * 2) chain.receipts.shift()
   const recipient = tail(chain)
   if (chain.status === 'closed') {
     chain.status = 'complete'
+    chain.completedAt = now
     chain.closing = undefined
     finish(chain, { type: 'completed', name: recipient.name })
   } else if (chain.pending) {
@@ -155,6 +170,10 @@ function received(chain: Chain, delivery: Delivery, now: number) {
 
 export function settle(chain: Chain, now: number): boolean {
   const pending = chain.pending
+  if (chain.closing?.autoAt && chain.closing.autoAt <= now) {
+    received(chain, chain.closing, chain.closing.autoAt)
+    return true
+  }
   if (!pending) return false
   if (pending.delivery?.autoAt && pending.delivery.autoAt <= now && pending.delivery.autoAt < pending.until) {
     received(chain, pending.delivery, pending.delivery.autoAt)
@@ -170,7 +189,7 @@ export function settle(chain: Chain, now: number): boolean {
 }
 
 export function nextWake(chain: Chain, now: number) {
-  const dates = [chain.pending?.until, chain.pending?.delivery?.autoAt]
+  const dates = [chain.pending?.until, chain.pending?.delivery?.autoAt, chain.closing?.autoAt]
   if (chain.status === 'open' && !pastDeadline(chain, now) && chain.deadline) dates.push(Date.parse(chain.deadline))
   return Math.min(...dates.filter((date): date is number => date !== undefined))
 }
@@ -219,12 +238,13 @@ export function transition(chain: Chain, body: unknown, secret: string, now: num
       insist(chain.status === 'open' && !pastDeadline(chain, now), 'This chain is no longer accepting claims.')
       insist(!link, 'You have already joined this chain.')
       insist(!pending, 'Someone already holds the next spot.')
-      insist(chain.id === 'demo' || chain.links.length < MAX_LINKS, 'This chain has reached its participant limit.')
+      insist(chain.links.length < MAX_LINKS, 'This chain has reached its participant limit.')
       const giver = {
         id: randomUUID(), name: shortText(input.name, 'Display name', 32), secret,
         demoConfirm: chain.id === 'demo',
       }
       chain.pending = { giver, to: recipient.id, until: now + HOLD_MS }
+      log(chain, 'claim', now, giver.id, recipient.id)
       break
     }
     case 'send': {
@@ -234,6 +254,7 @@ export function transition(chain: Chain, body: unknown, secret: string, now: num
         insist(!chain.closing, 'The closing gift is awaiting confirmation.')
         chain.closing = { to: recipient.id, sender: host.id, gift: gift(input.gift, chain, host) }
         chain.closingRejection = undefined
+        log(chain, 'sent', now, host.id, recipient.id)
         break
       }
       insist(isGiver && pending, 'Claim the next spot before sending a gift.', 403)
@@ -244,6 +265,7 @@ export function transition(chain: Chain, body: unknown, secret: string, now: num
         autoAt: recipient.demoConfirm ? now + DEMO_CONFIRM_MS : undefined,
       }
       pending.rejection = undefined
+      log(chain, 'sent', now, pending.giver.id, recipient.id)
       break
     }
     case 'confirm':
@@ -271,12 +293,7 @@ export function transition(chain: Chain, body: unknown, secret: string, now: num
       const wish = shortText(input.wish, 'Wish', 280)
       chain.links.push({ ...pending.giver, wish })
       chain.pending = undefined
-      if (chain.id === 'demo') {
-        // Keep the always-open demo document bounded as visitors cycle through it.
-        chain.links = [host, ...chain.links.slice(1).slice(-19)]
-        const keep = new Set(chain.links.map((person) => person.id))
-        chain.receipts = chain.receipts.filter((delivery) => keep.has(delivery.to) && keep.has(delivery.sender))
-      }
+      log(chain, 'wish', now, pending.giver.id, recipient.id)
       break
     }
     case 'release': {
@@ -286,12 +303,25 @@ export function transition(chain: Chain, body: unknown, secret: string, now: num
       chain.pending = undefined
       break
     }
+    case 'finish-demo': {
+      insist(chain.id === 'demo' && chain.status === 'open', 'The demo is already closing.')
+      insist(link && !pending, 'Join the demo and wait for the current spot to finish before closing it.', 403)
+      chain.status = 'closed'
+      chain.closing = {
+        to: recipient.id, sender: host.id, autoAt: now + DEMO_CONFIRM_MS,
+        gift: { id: randomUUID(), from: host.name, kind: 'note', amount: 0, format: 'digital',
+          message: 'A little something to close the holiday ring!' },
+      }
+      log(chain, 'sent', now, host.id, recipient.id)
+      break
+    }
     case 'close': {
       insist(isHost, 'Only the host can close the chain.', 403)
       insist(chain.id !== 'demo' && chain.status === 'open', 'This chain cannot be closed.')
       chain.pending = undefined
       if (recipient.id === host.id) {
         chain.status = 'complete'
+        chain.completedAt = now
         finish(chain, { type: 'completed', name: host.name })
         return
       }
@@ -309,6 +339,7 @@ export function transition(chain: Chain, body: unknown, secret: string, now: num
       chain.closingRejection = undefined
       if (chain.status === 'closed' && tail(chain).id === host.id) {
         chain.status = 'complete'
+        chain.completedAt = now
         finish(chain, { type: 'completed', name: host.name })
         return
       }
@@ -339,6 +370,7 @@ export function view(chain: Chain, now: number, secret?: string): ChainView {
     id: chain.id, title: chain.title, host: host.name, ceiling: chain.ceiling,
     format: chain.format, deadline: chain.deadline, deadlinePassed, status: chain.status,
     version: chain.version, event: chain.event, links,
+    history: chain.status === 'complete' ? chain.history : undefined,
     current: { ...links.find((link) => link.id === recipient.id)!, wish: recipient.wish },
     spot: chain.status !== 'open' ? 'unavailable'
       : pending?.unlocked ? 'unlocked' : pending?.delivery ? 'sent' : pending ? 'claimed'

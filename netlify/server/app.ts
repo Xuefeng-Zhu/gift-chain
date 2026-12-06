@@ -3,18 +3,22 @@ import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { getContext } from '@netlify/server'
 import { WebSocket, WebSocketServer } from 'ws'
+import { injectSocial, publicArtworkText, siteDescription, siteTitle, socialTags } from '../../src/social.ts'
+import { renderImage } from './keepsake.ts'
+import type { ImageVariant } from './keepsake.ts'
 import type { LiveMessage } from '../../src/protocol.ts'
 import { parseToken, RuleError, secretHash, view } from './chain.ts'
 import type { Chain } from './chain.ts'
 import { ChainService } from './service.ts'
 import type { ChainStore } from './storage.ts'
 
-const route = /^\/api\/chains\/(demo|gc-[a-f0-9]{24})(?:\/(actions|live))?\/?$/
+const route = /^\/api\/chains\/(demo|gc-[a-f0-9]{24})(?:\/(actions|live|keepsake\.png|og\.png))?\/?$/
 const spaRoute = /^\/(?:create|chain\/[^/]+)\/?$/
+const chainPage = /^\/chain\/(demo|gc-[a-f0-9]{24})\/?$/
 const MAX_BODY = 8192
 const WINDOW = 60_000
 
-type Viewer = { secret?: string; socket: WebSocket }
+type Viewer = { secret?: string; socket: WebSocket; name: string; credit: number; refill: number }
 
 function address(req: IncomingMessage) {
   const fallback = req.socket.remoteAddress ?? 'local'
@@ -70,25 +74,66 @@ function send(socket: WebSocket, payload: LiveMessage) {
   socket.send(JSON.stringify(payload))
 }
 
-export function createApp(store: ChainStore, devShell?: URL) {
+export function createApp(store: ChainStore, shell?: URL) {
   const rooms = new Map<string, Set<Viewer>>()
   const connections = new Map<string, number>()
   const rates = new Map<string, { count: number; expires: number }>()
   const alive = new WeakSet<WebSocket>()
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 })
-  const service = new ChainService(store, (chain) => {
+  const rendering = new Map<string, Promise<Buffer>>()
+  const service = new ChainService(store, (chain, transit) => {
     const room = rooms.get(chain.id)
     if (!room) return
-    for (const viewer of room) snapshot(viewer, chain, room.size)
+    for (const viewer of room) viewer.name = nameFor(chain, viewer.secret)
+    const names = presenceNames(room)
+    for (const viewer of room) snapshot(viewer, chain, room.size, names)
+    if (transit) {
+      broadcast(room, {
+        type: 'transit', event: transit, version: chain.version,
+        fromName: chain.links[transit.from]?.name ?? chain.pending?.giver.name ?? 'A giver',
+        toName: chain.links[transit.to].name,
+      })
+    }
   })
 
-  function snapshot(viewer: Viewer, chain: Chain, watching: number) {
-    send(viewer.socket, { type: 'snapshot', chain: view(chain, Date.now(), viewer.secret), watching })
+  function nameFor(chain: Chain, secret?: string) {
+    if (!secret) return 'guest'
+    return chain.links.find((link) => link.secret === secret)?.name ??
+      (chain.pending?.giver.secret === secret ? chain.pending.giver.name : 'guest')
+  }
+
+  function presenceNames(room: Set<Viewer>) {
+    return Array.from(room, (viewer) => viewer.name).slice(0, 6)
+  }
+
+  function snapshot(viewer: Viewer, chain: Chain, watching: number, names: string[]) {
+    send(viewer.socket, { type: 'snapshot', chain: view(chain, Date.now(), viewer.secret), watching, names })
+  }
+
+  function broadcast(room: Set<Viewer>, message: LiveMessage, except?: Viewer) {
+    for (const viewer of room) if (viewer !== except) send(viewer.socket, message)
   }
 
   function presence(room: Set<Viewer>, except?: Viewer) {
-    for (const viewer of room) {
-      if (viewer !== except) send(viewer.socket, { type: 'presence', watching: room.size })
+    broadcast(room, { type: 'presence', watching: room.size, names: presenceNames(room) }, except)
+  }
+
+  async function image(chain: Chain, variant: ImageVariant) {
+    const key = `${chain.id}/${chain.version}/${variant}`
+    const existing = rendering.get(key)
+    if (existing) return existing
+    const work = (async () => {
+      const cached = await store.readImage(key)
+      if (cached) return cached
+      const png = await renderImage(chain, variant)
+      await store.writeImage(key, png)
+      return png
+    })()
+    rendering.set(key, work)
+    try {
+      return await work
+    } finally {
+      rendering.delete(key)
     }
   }
 
@@ -117,23 +162,49 @@ export function createApp(store: ChainStore, devShell?: URL) {
     try {
       const path = new URL(req.url ?? '/', 'http://localhost').pathname
       const method = req.method
-      if (devShell && (method === 'GET' || method === 'HEAD') && spaRoute.test(path)) {
-        const html = await readFile(devShell).catch((error: unknown) => {
+      const ip = secretHash(address(req))
+      limit(`http:${ip}`, 150)
+      const isRead = method === 'GET' || method === 'HEAD'
+      if (shell && isRead && spaRoute.test(path)) {
+        let html = await readFile(shell, 'utf8').catch((error: unknown) => {
           if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
             throw new RuleError('Run npm run build to generate the Gift Chain frontend, then reload.', 503)
           }
           throw error
         })
+        const page = path.match(chainPage)
+        if (page) {
+          const chain = await service.read(page[1]).catch((error: unknown) => {
+            if (!(error instanceof RuleError && error.status === 404)) console.error('Could not load chain social metadata.', error)
+            return undefined
+          })
+          const dev = process.env.NETLIFY_DEV === 'true'
+          let origin = dev ? process.env.URL : process.env.DEPLOY_PRIME_URL || process.env.URL
+          if (!origin) {
+            try {
+              origin = new URL(getContext().url).origin
+            } catch {
+              // The plain Node server has no Netlify request context.
+            }
+          }
+          origin ||= `http://${req.headers.host ?? 'localhost'}`
+          const complete = chain?.status === 'complete'
+          const imagePath = complete ? `/api/chains/${chain.id}/og.png` : '/gift-chain-og.png'
+          const title = chain ? `${chain.title} · Gift Chain` : siteTitle
+          const description = chain
+            ? `${complete ? 'A completed gift ring' : 'A gift ring'} hosted by ${chain.links[0].name}.`
+            : siteDescription
+          const imageUrl = URL.parse(imagePath, origin)?.href ?? imagePath
+          html = injectSocial(html, socialTags(publicArtworkText(title), publicArtworkText(description), imageUrl))
+        }
         res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8', 'Content-Length': html.length, 'Cache-Control': 'no-cache',
+          'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(html), 'Cache-Control': 'no-cache',
           'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
         })
         res.end(method === 'HEAD' ? undefined : html)
         return
       }
       const match = path.match(route)
-      const ip = secretHash(address(req))
-      limit(`http:${ip}`, 150)
       if (method === 'POST' && path === '/api/chains') {
         limit(`create:${ip}`, 12)
         const secret = token(req)!
@@ -142,6 +213,15 @@ export function createApp(store: ChainStore, devShell?: URL) {
       } else if (method === 'GET' && match && !match[2]) {
         const secret = token(req, false)
         json(res, 200, view(await service.read(match[1]), Date.now(), secret))
+      } else if (isRead && (match?.[2] === 'keepsake.png' || match?.[2] === 'og.png')) {
+        const chain = await service.read(match[1])
+        if (chain.status !== 'complete') throw new RuleError('The keepsake is available after the ring is complete.', 404)
+        const png = await image(chain, match[2])
+        res.writeHead(200, {
+          'Content-Type': 'image/png', 'Content-Length': png.length, 'Cache-Control': 'public, max-age=86400',
+          'X-Content-Type-Options': 'nosniff',
+        })
+        res.end(method === 'HEAD' ? undefined : png)
       } else if (method === 'POST' && match?.[2] === 'actions') {
         const secret = token(req)!
         limit(`action:${ip}`, 60)
@@ -204,12 +284,28 @@ export function createApp(store: ChainStore, devShell?: URL) {
           const secret = input.token === undefined ? undefined : parseToken(input.token)
           await service.read(id, (chain) => {
             if (ws.readyState !== WebSocket.OPEN) return
-            viewer = { secret, socket: ws }
+            viewer = { secret, socket: ws, name: nameFor(chain, secret), credit: 3, refill: performance.now() }
             room = rooms.get(id) ?? new Set()
             rooms.set(id, room)
             room.add(viewer)
-            snapshot(viewer, chain, room.size)
+            snapshot(viewer, chain, room.size, presenceNames(room))
             presence(room, viewer)
+            const member = viewer
+            const audience = room
+            ws.on('message', (payload) => {
+              try {
+                const input = JSON.parse(payload.toString())
+                if (input?.type !== 'reaction' || (input.reaction !== 'snowflake' && input.reaction !== 'heart')) return
+                const now = performance.now()
+                member.credit = Math.min(3, member.credit + (now - member.refill) / 2000)
+                member.refill = now
+                if (member.credit < 1) return
+                member.credit--
+                broadcast(audience, { type: 'reaction', reaction: input.reaction })
+              } catch {
+                // Malformed ephemeral messages do not affect the subscription.
+              }
+            })
           })
         } catch (error) {
           if (error instanceof RuleError || error instanceof SyntaxError) ws.close(1008, 'Chain unavailable')
